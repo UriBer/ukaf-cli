@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from ukaf.delivery import Deployment, Pull, measure
 from ukaf.money import mul_div_half_even
@@ -108,6 +108,14 @@ class FastTotals:
 
 
 @dataclass
+class DailySpend:
+    day: date
+    list_micro: int = 0
+    billed_micro: int = 0
+    fast_list_micro: int = 0
+
+
+@dataclass
 class Story:
     features: list[Feature]
     overhead: Overhead
@@ -124,6 +132,7 @@ class Story:
     max_mode_billed_micro: int
     default_priced_models: tuple[str, ...]
     assumptions: tuple[str, ...]
+    daily_spend: list[DailySpend] = field(default_factory=list)
 
 
 def build_story(events: list[UsageEvent], pulls: list[Pull]) -> Story:
@@ -182,6 +191,15 @@ def build_story(events: list[UsageEvent], pulls: list[Pull]) -> Story:
         for event in feature_events:
             note_common(event)
 
+    daily: dict[date, DailySpend] = {}
+    for event in events:
+        day = event.at.astimezone(UTC).date() if event.at.tzinfo else event.at.date()
+        row = daily.setdefault(day, DailySpend(day))
+        row.list_micro += event.list_micro
+        row.billed_micro += event.billed_micro
+        if event.fast:
+            row.fast_list_micro += event.list_micro
+
     if events:
         window_start = min(event.at for event in events)
         window_end = max(event.at for event in events)
@@ -219,6 +237,7 @@ def build_story(events: list[UsageEvent], pulls: list[Pull]) -> Story:
         max_mode_billed_micro=max_billed,
         default_priced_models=tuple(sorted(default_priced)),
         assumptions=tuple(assumptions),
+        daily_spend=sorted(daily.values(), key=lambda row: row.day),
     )
 
 

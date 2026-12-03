@@ -249,7 +249,7 @@ def test_cli_report_matches_committed_example(tmp_path: Path):
     committed = json.loads((EXAMPLES / "report.json").read_text(encoding="utf-8"))
     assert fresh["totals"] == committed["totals"]
     assert fresh["reconciliation"]["ok"] is True
-    assert "PASS" in (out / "report.html").read_text(encoding="utf-8")
+    assert (out / "report.html").read_bytes() == (EXAMPLES / "report.html").read_bytes()
     assert "@" not in (EXAMPLES / "usage.csv").read_text(encoding="utf-8")
 
 
@@ -281,3 +281,35 @@ def _pull(number: int, agent: str) -> dict:
         ],
         "files": [{"filename": "src/app.py", "additions": 10, "deletions": 1}],
     }
+
+
+def test_report_cards_use_sample_totals_and_ranked_recommendations():
+    events = load_usage(EXAMPLES / "usage.csv", load_pricing())
+    story = build_story(events, load_fixture(EXAMPLES / "github.json"))
+    dora = dora_for(story)
+    items = recommend(story, dora)
+    page = render_html(story, dora, assert_reconciled(story, dora), items, lang="en")
+    for section in ("waterfall", "tiers", "daily", "recommendations"):
+        assert f"<section class='card' id='{section}'>" in page
+    assert "<bdi>$40.70</bdi>" in page
+    waterfall = page.split("id='waterfall'", 1)[1].split("</section>", 1)[0]
+    assert waterfall.count("class='connector'") == 6
+    assert "Total · $40.702400" in waterfall
+    assert "Overhead / unattributed · " + money(story.overhead.list_micro) in waterfall
+    assert sum(row.list_micro for row in story.daily_spend) == story.list_micro
+    assert sum(row.billed_micro for row in story.daily_spend) == story.billed_micro
+    assert sum(row.fast_list_micro for row in story.daily_spend) == story.fast.list_micro
+    peak = max(story.daily_spend, key=lambda row: row.list_micro)
+    assert f"<bdi>{peak.day}</bdi> · List price" in page
+    assert f"{peak.day} · Fast {money(peak.fast_list_micro)}" in page
+    assert page.index(items[0].action_en) < page.index(items[-1].action_en)
+
+
+def test_report_handles_empty_usage():
+    story = build_story([], [])
+    dora = dora_for(story)
+    page = render_html(story, dora, assert_reconciled(story, dora), [], lang="en")
+    assert "No daily usage data available." in page
+    assert "No rule fired on this window." in page
+    assert "Total · $0.000000" in page
+    assert "width:0.0000%" in page
