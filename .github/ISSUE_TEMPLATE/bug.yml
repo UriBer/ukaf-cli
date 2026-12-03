@@ -1,0 +1,25 @@
+name: Bug
+description: A wrong number, a crash, or a report that does not add up
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Paste the command and the reconciliation error if there is one. Do not paste a raw usage export or an email address.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ukaf version
+      placeholder: ukaf --version
+    validations:
+      required: true

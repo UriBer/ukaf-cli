@@ -1,0 +1,13 @@
+Date,Cloud Agent ID,Automation ID,Kind,Model,Max Mode,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost
+"2026-11-01T00:00:00.000Z","","","Included","grok-bot-default","No","0","1000","20000000","500","20001500","Included"
+"2026-11-01T00:05:00.000Z","","bot-demo","Free","jev-1.14.0","No","","","","","","Free"
+"2026-11-03T11:00:00.000Z","agent-demo-1","","On-Demand","grok-4.7-high-fast","No","0","100000","5000000","20000","5120000","4.20"
+"2026-11-03T14:00:00.000Z","agent-demo-1","","On-Demand","grok-4.7-high-fast","No","0","80000","4000000","15000","4095000","3.10"
+"2026-11-10T08:30:00.000Z","agent-demo-2","","Included","grok-4.7","No","0","20000","200000","2000","222000","Included"
+"2026-11-10T08:45:00.000Z","agent-stray","","On-Demand","grok-4.7-high-fast","No","0","10000","200000","1000","211000","0.25"
+"2026-11-12T12:00:00.000Z","","bot-demo","On-Demand","grok-bot-automation","No","0","5000","100000","800","105800","0.80"
+"2026-11-18T10:00:00.000Z","agent-demo-3","","On-Demand","grok-4.7-high-fast","No","0","200000","8000000","40000","8240000","12.00"
+"2026-11-18T18:00:00.000Z","agent-demo-3","","On-Demand","grok-4.7-high-fast","No","0","150000","6000000","30000","6180000","9.50"
+"2026-11-20T04:00:00.000Z","agent-demo-3","","On-Demand","grok-4.7-high-fast","No","0","50000","1000000","10000","1060000","2.40"
+"2026-11-25T09:00:00.000Z","","bot-demo","On-Demand","grok-bot-automation","No","0","2000","40000","400","42400","0.55"
+"2026-11-30T23:00:00.000Z","","","Included","grok-bot-default","No","0","500","5000000","200","5000700","Included"

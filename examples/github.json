@@ -1,0 +1,134 @@
+{
+  "source": "fixture",
+  "note": "Synthetic delivery data for the sample report. Not a real repository export.",
+  "repos": [
+    {
+      "full_name": "northwind/widgets",
+      "pulls": [
+        {
+          "number": 18,
+          "title": "Invoice export",
+          "url": "https://github.com/northwind/widgets/pull/18",
+          "author": "ada",
+          "created_at": "2026-11-03T10:00:00Z",
+          "merged_at": "2026-11-03T19:05:00Z",
+          "closed_at": "2026-11-03T19:05:00Z",
+          "base_ref": "main",
+          "issue_created_at": "2026-11-03T09:00:00Z",
+          "body": "Spec is in the issue. Agent: agent-demo-1",
+          "agent_ids": ["agent-demo-1"],
+          "reverted": false,
+          "commits": [
+            {"sha": "aaa111", "committed_at": "2026-11-03T16:00:00Z", "message": "Add invoice export"}
+          ],
+          "check_runs": [
+            {
+              "name": "ci",
+              "conclusion": "failure",
+              "started_at": "2026-11-03T16:05:00Z",
+              "completed_at": "2026-11-03T16:40:00Z"
+            },
+            {
+              "name": "ci",
+              "conclusion": "success",
+              "started_at": "2026-11-03T17:10:00Z",
+              "completed_at": "2026-11-03T18:00:00Z"
+            }
+          ],
+          "deployments": [
+            {
+              "environment": "production",
+              "state": "success",
+              "created_at": "2026-11-03T18:10:00Z",
+              "updated_at": "2026-11-03T19:00:00Z"
+            }
+          ],
+          "files": [
+            {"filename": "src/invoice.py", "additions": 180, "deletions": 20, "status": "modified"},
+            {"filename": "src/invoice_test.py", "additions": 60, "deletions": 0, "status": "added"},
+            {"filename": "package-lock.json", "additions": 2000, "deletions": 5, "status": "modified"}
+          ]
+        },
+        {
+          "number": 19,
+          "title": "Fix the footer year",
+          "url": "https://github.com/northwind/widgets/pull/19",
+          "author": "grace",
+          "created_at": "2026-11-10T08:10:00Z",
+          "merged_at": "2026-11-10T09:45:00Z",
+          "closed_at": "2026-11-10T09:45:00Z",
+          "base_ref": "main",
+          "issue_created_at": "2026-11-10T08:00:00Z",
+          "body": "Tiny copy fix.\nAgent: agent-demo-2",
+          "commits": [
+            {"sha": "bbb222", "committed_at": "2026-11-10T09:00:00Z", "message": "Fix footer year"}
+          ],
+          "check_runs": [
+            {
+              "name": "ci",
+              "conclusion": "success",
+              "started_at": "2026-11-10T09:05:00Z",
+              "completed_at": "2026-11-10T09:20:00Z"
+            }
+          ],
+          "deployments": [
+            {
+              "environment": "production",
+              "state": "success",
+              "created_at": "2026-11-10T09:25:00Z",
+              "updated_at": "2026-11-10T09:40:00Z"
+            }
+          ],
+          "files": [
+            {"filename": "web/footer.py", "additions": 12, "deletions": 4, "status": "modified"}
+          ]
+        },
+        {
+          "number": 21,
+          "title": "Rewrite billing",
+          "url": "https://github.com/northwind/widgets/pull/21",
+          "author": "ada",
+          "created_at": "2026-11-18T09:00:00Z",
+          "merged_at": "2026-11-20T01:10:00Z",
+          "closed_at": "2026-11-20T01:10:00Z",
+          "base_ref": "main",
+          "issue_created_at": "2026-11-18T08:00:00Z",
+          "body": "Cloud agent bc-demo is not used; the run id is agent-demo-3.",
+          "agent_ids": ["agent-demo-3"],
+          "reverted": false,
+          "incident": {
+            "started_at": "2026-11-20T02:00:00Z",
+            "resolved_at": "2026-11-20T08:00:00Z"
+          },
+          "commits": [
+            {"sha": "ccc333", "committed_at": "2026-11-19T12:00:00Z", "message": "Rewrite billing"}
+          ],
+          "check_runs": [
+            {
+              "name": "ci",
+              "conclusion": "success",
+              "started_at": "2026-11-19T12:10:00Z",
+              "completed_at": "2026-11-19T20:00:00Z"
+            }
+          ],
+          "deployments": [
+            {
+              "environment": "production",
+              "state": "success",
+              "created_at": "2026-11-19T20:30:00Z",
+              "updated_at": "2026-11-20T01:00:00Z"
+            }
+          ],
+          "files": [
+            {"filename": "src/billing/engine.py", "additions": 800, "deletions": 100, "status": "modified"},
+            {"filename": "src/billing/tax.py", "additions": 300, "deletions": 20, "status": "modified"},
+            {"filename": "src/billing/ledger.py", "additions": 200, "deletions": 40, "status": "modified"},
+            {"filename": "src/billing/api.py", "additions": 90, "deletions": 10, "status": "modified"},
+            {"filename": "test/billing/test_engine.py", "additions": 150, "deletions": 0, "status": "added"},
+            {"filename": "package-lock.json", "additions": 8000, "deletions": 20, "status": "modified"}
+          ]
+        }
+      ]
+    }
+  ]
+}

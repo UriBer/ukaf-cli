@@ -1,0 +1,283 @@
+"""Parsing, pricing, attribution, and the sums-to-whole invariant."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from ukaf.cli import main
+from ukaf.delivery import FileChange, load_fixture, measure, tier_for
+from ukaf.dora import dora_for
+from ukaf.money import money, usd_to_micro
+from ukaf.pricing import load_pricing, price_tokens
+from ukaf.recommend import recommend
+from ukaf.reconcile import ReconciliationError, assert_reconciled
+from ukaf.render_html import render_html
+from ukaf.serialize import story_document
+from ukaf.story import build_story
+from ukaf.usage import load_usage
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+
+
+def test_pricing_fast_is_published_rate_not_an_extra_multiplier():
+    card = load_pricing()
+    priced = price_tokens(
+        card,
+        "grok-4.7-high-fast",
+        cache_write=0,
+        input_tokens=0,
+        cache_read=1_000_000,
+        output_tokens=0,
+        max_mode=False,
+        team_token_rate=False,
+    )
+    assert priced.fast
+    assert priced.priced_as == "grok-4.7-fast"
+    assert priced.list_micro == 1_000_000  # $1 / MTok cache read
+    assert priced.non_fast_list_micro == 500_000  # $0.50 standard
+    assert priced.used_default is False
+
+
+def test_max_mode_adds_twenty_percent():
+    card = load_pricing()
+    base = price_tokens(
+        card,
+        "grok-4.7",
+        cache_write=0,
+        input_tokens=1_000_000,
+        cache_read=0,
+        output_tokens=0,
+        max_mode=False,
+        team_token_rate=False,
+    )
+    boosted = price_tokens(
+        card,
+        "grok-4.7",
+        cache_write=0,
+        input_tokens=1_000_000,
+        cache_read=0,
+        output_tokens=0,
+        max_mode=True,
+        team_token_rate=False,
+    )
+    assert base.list_micro == 2_000_000
+    assert boosted.list_micro == 2_400_000
+
+
+def test_csv_included_free_and_blank_tokens(tmp_path: Path):
+    path = tmp_path / "usage.csv"
+    path.write_text(
+        "Date,Cloud Agent ID,Automation ID,Kind,Model,Max Mode,"
+        "Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost\n"
+        '"2026-11-01T00:00:00.000Z","","","Included","grok-4.7","No","10","20","30","40","100","Included"\n'
+        '"2026-11-01T00:01:00.000Z","","","Free","jev-1.14.0","Yes","","","","","","Free"\n'
+        '"2026-11-01T00:02:00.000Z","agent-1","","On-Demand","grok-4.7","No","0","0","0","0","0","0.002"\n',
+        encoding="utf-8",
+    )
+    events = load_usage(path, load_pricing())
+    assert len(events) == 3
+    assert events[0].billed_micro == 0
+    assert events[0].total_tokens == 100
+    assert events[0].list_micro > 0
+    assert events[1].billed_micro == 0
+    assert events[1].total_tokens == 0
+    assert events[1].max_mode is True
+    assert events[2].billed_micro == usd_to_micro(Decimal("0.002"))
+    assert events[2].agent_id == "agent-1"
+
+
+def test_lockfiles_do_not_inflate_tier():
+    sloc = measure(
+        (
+            FileChange("src/app.py", 40, 5),
+            FileChange("package-lock.json", 9000, 10),
+            FileChange("src/generated/types.pb.go", 400, 0),
+        )
+    )
+    assert sloc.hand_written == 45
+    assert sloc.excluded == 9410
+    assert sloc.files_counted == 1
+    assert sloc.tier == "S"
+    assert tier_for(50, 1) == "M"
+    assert tier_for(10, 4) == "M"
+    assert tier_for(1000, 1) == "XL"
+    assert tier_for(10, 31) == "XL"
+
+
+def test_stages_and_overhead_sum_to_the_export():
+    events = load_usage(EXAMPLES / "usage.csv", load_pricing())
+    pulls = load_fixture(EXAMPLES / "github.json")
+    story = build_story(events, pulls)
+    dora = dora_for(story)
+    checks = assert_reconciled(story, dora)
+    assert all(item.ok for item in checks)
+    assert story.events == len(events)
+    feature_list = sum(feature.list_micro for feature in story.features)
+    assert feature_list + story.overhead.list_micro == story.list_micro
+    assert sum(feature.billed_micro for feature in story.features) + story.overhead.billed_micro == story.billed_micro
+
+    by_number = {feature.number: feature for feature in story.features}
+    invoice = by_number[18]
+    # Planning is the spec gap before the agent, and it holds no events.
+    assert invoice.stages[0].events == 0
+    assert invoice.stages[0].duration_us > 0
+    assert invoice.stages[1].events == 2  # both agent rows land in development
+    assert invoice.stages[2].duration_us > 0
+    assert invoice.stages[4].duration_us == 0
+    assert invoice.lead_time_us == invoice.stages[2].duration_us + invoice.stages[3].duration_us
+    assert invoice.tier == "M"
+    assert invoice.sloc == 260
+    assert invoice.sloc_excluded == 2005
+
+    billing = by_number[21]
+    assert billing.tier == "XL"
+    assert billing.failed
+    assert billing.stages[4].events == 1  # the post-accept agent row
+    assert billing.stages[4].duration_us > 0
+    assert "launch_to_merge" not in story_document(story, dora, checks, [], lang="en")["features"][0]
+
+    # The stray agent, the bot rows, and the pool rows are not forced into a feature.
+    assert story.overhead.events == 6
+    assert story.overhead.billed_micro > 0
+
+
+def test_agent_claimed_by_two_pulls_is_rejected(tmp_path: Path):
+    usage = tmp_path / "usage.csv"
+    usage.write_text(
+        "Date,Cloud Agent ID,Automation ID,Kind,Model,Max Mode,"
+        "Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost\n"
+        '"2026-11-03T11:00:00.000Z","agent-demo-1","","Included","grok-4.7","No","0","10","0","1","11","Included"\n',
+        encoding="utf-8",
+    )
+    fixture = {
+        "repos": [
+            {
+                "full_name": "northwind/widgets",
+                "pulls": [
+                    _pull(18, "agent-demo-1"),
+                    _pull(19, "agent-demo-1"),
+                ],
+            }
+        ]
+    }
+    path = tmp_path / "github.json"
+    path.write_text(__import__("json").dumps(fixture), encoding="utf-8")
+    with pytest.raises(ValueError, match="claimed"):
+        build_story(load_usage(usage, load_pricing()), load_fixture(path))
+
+
+def test_reconciliation_fails_loudly_when_a_stage_is_tampered():
+    events = load_usage(EXAMPLES / "usage.csv", load_pricing())
+    story = build_story(events, load_fixture(EXAMPLES / "github.json"))
+    story.features[0].stages[1].list_micro += 1
+    with pytest.raises(ReconciliationError, match="reconciliation failed"):
+        assert_reconciled(story, dora_for(story))
+
+
+def test_recommendations_are_concrete_and_ranked():
+    events = load_usage(EXAMPLES / "usage.csv", load_pricing())
+    story = build_story(events, load_fixture(EXAMPLES / "github.json"))
+    dora = dora_for(story)
+    items = recommend(story, dora)
+    assert items
+    assert [item.rank() for item in items] == sorted((item.rank() for item in items), reverse=True)
+    ids = {item.rule_id for item in items}
+    assert "fast-mode" in ids
+    for item in items:
+        assert item.action_en
+        assert item.evidence_en
+        assert item.impact_en
+        assert item.billed_month_micro > 0 or item.list_month_micro > 0 or item.minutes_month > 0
+        assert "$" in item.impact_en or "minute" in item.impact_en
+    fast = next(item for item in items if item.rule_id == "fast-mode")
+    assert "Fast" in fast.action_en
+    assert "%" in fast.evidence_en
+    assert fast.billed_month_micro > 0
+
+
+def test_hebrew_report_is_rtl_and_uses_the_same_totals():
+    events = load_usage(EXAMPLES / "usage.csv", load_pricing())
+    pulls = load_fixture(EXAMPLES / "github.json")
+    story = build_story(events, pulls)
+    dora = dora_for(story)
+    checks = assert_reconciled(story, dora)
+    items = recommend(story, dora)
+    page = render_html(story, dora, checks, items, lang="he")
+    assert 'dir="rtl"' in page
+    assert "תכנון" in page
+    assert "בדיקת התאמה" in page
+    en = story_document(story, dora, checks, items, lang="en")
+    he = story_document(story, dora, checks, items, lang="he")
+    assert en["totals"] == he["totals"]
+    assert he["reconciliation"]["ok"] is True
+
+
+def test_money_format_is_exact_micro_dollars():
+    assert money(1_234_567) == "$1.234567"
+    assert money(2000) == "$0.002000"
+    assert money(0) == "$0.000000"
+
+
+def test_version_mentions_sponsorship(capsys: pytest.CaptureFixture[str]):
+    assert main(["--version"]) == 0
+    assert "https://github.com/sponsors/UriBer" in capsys.readouterr().out
+
+
+def test_cli_report_matches_committed_example(tmp_path: Path):
+    out = tmp_path / "out"
+    code = main(
+        [
+            "report",
+            "--usage",
+            str(EXAMPLES / "usage.csv"),
+            "--github-fixture",
+            str(EXAMPLES / "github.json"),
+            "--out",
+            str(out),
+            "--lang",
+            "en",
+        ]
+    )
+    assert code == 0
+    import json
+
+    fresh = json.loads((out / "report.html").read_text(encoding="utf-8") and (out / "report.json").read_text())
+    committed = json.loads((EXAMPLES / "report.json").read_text(encoding="utf-8"))
+    assert fresh["totals"] == committed["totals"]
+    assert fresh["reconciliation"]["ok"] is True
+    assert "PASS" in (out / "report.html").read_text(encoding="utf-8")
+    assert "@" not in (EXAMPLES / "usage.csv").read_text(encoding="utf-8")
+
+
+def test_funding_file_lists_github_and_leaves_other_platforms_commented():
+    text = (ROOT / ".github" / "FUNDING.yml").read_text(encoding="utf-8")
+    assert "github: UriBer" in text
+    for platform in ("open_collective", "ko_fi", "buy_me_a_coffee", "polar", "thanks_dev"):
+        assert f"# {platform}:" in text or f"# {platform} :" in text
+
+
+def _pull(number: int, agent: str) -> dict:
+    return {
+        "number": number,
+        "title": f"Change {number}",
+        "author": "ada",
+        "created_at": "2026-11-03T10:00:00Z",
+        "merged_at": "2026-11-03T19:05:00Z",
+        "issue_created_at": "2026-11-03T09:00:00Z",
+        "agent_ids": [agent],
+        "commits": [{"committed_at": "2026-11-03T16:00:00Z"}],
+        "check_runs": [{"name": "ci", "conclusion": "success", "completed_at": "2026-11-03T18:00:00Z"}],
+        "deployments": [
+            {
+                "environment": "production",
+                "state": "success",
+                "created_at": "2026-11-03T18:10:00Z",
+                "updated_at": "2026-11-03T19:00:00Z",
+            }
+        ],
+        "files": [{"filename": "src/app.py", "additions": 10, "deletions": 1}],
+    }
