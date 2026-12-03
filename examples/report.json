@@ -1,0 +1,587 @@
+{
+  "version": "0.1.0",
+  "language": "en",
+  "sponsorship": "https://github.com/sponsors/UriBer",
+  "window": {
+    "start": "2026-11-01T00:00:00.000Z",
+    "end": "2026-11-30T23:00:00.000Z"
+  },
+  "totals": {
+    "events": 12,
+    "tokens": 50278400,
+    "list_micro": 40702400,
+    "billed_micro": 32800000,
+    "list_usd": "$40.702400",
+    "billed_usd": "$32.800000"
+  },
+  "features": [
+    {
+      "repo": "northwind/widgets",
+      "number": 18,
+      "title": "Invoice export",
+      "url": "https://github.com/northwind/widgets/pull/18",
+      "author": "ada",
+      "tier": "M",
+      "sloc": 260,
+      "sloc_excluded": 2005,
+      "files_counted": 2,
+      "files_excluded": 1,
+      "failed": false,
+      "events": 2,
+      "tokens": 9215000,
+      "list_micro": 10140000,
+      "billed_micro": 7300000,
+      "list_usd": "$10.140000",
+      "billed_usd": "$7.300000",
+      "duration_us": 36000000000,
+      "lead_time_us": 10800000000,
+      "lead_time_identity": "testing + deploy",
+      "stages": [
+        {
+          "name": "planning",
+          "duration_us": 7200000000,
+          "duration": "2h 0m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "development",
+          "duration_us": 18000000000,
+          "duration": "5h 0m 0s",
+          "events": 2,
+          "tokens": 9215000,
+          "list_micro": 10140000,
+          "billed_micro": 7300000,
+          "list_usd": "$10.140000",
+          "billed_usd": "$7.300000"
+        },
+        {
+          "name": "testing",
+          "duration_us": 7200000000,
+          "duration": "2h 0m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "deploy",
+          "duration_us": 3600000000,
+          "duration": "1h 0m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "fixes",
+          "duration_us": 0,
+          "duration": "0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        }
+      ]
+    },
+    {
+      "repo": "northwind/widgets",
+      "number": 19,
+      "title": "Fix the footer year",
+      "url": "https://github.com/northwind/widgets/pull/19",
+      "author": "grace",
+      "tier": "S",
+      "sloc": 16,
+      "sloc_excluded": 0,
+      "files_counted": 1,
+      "files_excluded": 0,
+      "failed": false,
+      "events": 1,
+      "tokens": 222000,
+      "list_micro": 152000,
+      "billed_micro": 0,
+      "list_usd": "$0.152000",
+      "billed_usd": "$0.000000",
+      "duration_us": 6000000000,
+      "lead_time_us": 2400000000,
+      "lead_time_identity": "testing + deploy",
+      "stages": [
+        {
+          "name": "planning",
+          "duration_us": 1800000000,
+          "duration": "30m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "development",
+          "duration_us": 1800000000,
+          "duration": "30m 0s",
+          "events": 1,
+          "tokens": 222000,
+          "list_micro": 152000,
+          "billed_micro": 0,
+          "list_usd": "$0.152000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "testing",
+          "duration_us": 1200000000,
+          "duration": "20m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "deploy",
+          "duration_us": 1200000000,
+          "duration": "20m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "fixes",
+          "duration_us": 0,
+          "duration": "0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        }
+      ]
+    },
+    {
+      "repo": "northwind/widgets",
+      "number": 21,
+      "title": "Rewrite billing",
+      "url": "https://github.com/northwind/widgets/pull/21",
+      "author": "ada",
+      "tier": "XL",
+      "sloc": 1710,
+      "sloc_excluded": 8020,
+      "files_counted": 5,
+      "files_excluded": 1,
+      "failed": true,
+      "events": 3,
+      "tokens": 15480000,
+      "list_micro": 17560000,
+      "billed_micro": 23900000,
+      "list_usd": "$17.560000",
+      "billed_usd": "$23.900000",
+      "duration_us": 172800000000,
+      "lead_time_us": 46800000000,
+      "lead_time_identity": "testing + deploy",
+      "stages": [
+        {
+          "name": "planning",
+          "duration_us": 7200000000,
+          "duration": "2h 0m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "development",
+          "duration_us": 93600000000,
+          "duration": "1d 2h 0m 0s",
+          "events": 2,
+          "tokens": 14420000,
+          "list_micro": 16240000,
+          "billed_micro": 21500000,
+          "list_usd": "$16.240000",
+          "billed_usd": "$21.500000"
+        },
+        {
+          "name": "testing",
+          "duration_us": 28800000000,
+          "duration": "8h 0m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "deploy",
+          "duration_us": 18000000000,
+          "duration": "5h 0m 0s",
+          "events": 0,
+          "tokens": 0,
+          "list_micro": 0,
+          "billed_micro": 0,
+          "list_usd": "$0.000000",
+          "billed_usd": "$0.000000"
+        },
+        {
+          "name": "fixes",
+          "duration_us": 25200000000,
+          "duration": "7h 0m 0s",
+          "events": 1,
+          "tokens": 1060000,
+          "list_micro": 1320000,
+          "billed_micro": 2400000,
+          "list_usd": "$1.320000",
+          "billed_usd": "$2.400000"
+        }
+      ]
+    }
+  ],
+  "overhead": {
+    "events": 6,
+    "tokens": 25361400,
+    "list_micro": 12850400,
+    "billed_micro": 1600000,
+    "list_usd": "$12.850400",
+    "billed_usd": "$1.600000",
+    "on_demand_events": 3,
+    "on_demand_billed_micro": 1600000
+  },
+  "models": [
+    {
+      "model": "grok-4.7-high-fast",
+      "priced_as": "grok-4.7-fast",
+      "fast": true,
+      "events": 6,
+      "tokens": 24906000,
+      "list_micro": 27952000,
+      "billed_micro": 31450000,
+      "list_usd": "$27.952000",
+      "billed_usd": "$31.450000"
+    },
+    {
+      "model": "grok-bot-default",
+      "priced_as": "grok-4.7",
+      "fast": false,
+      "events": 2,
+      "tokens": 25002200,
+      "list_micro": 12507200,
+      "billed_micro": 0,
+      "list_usd": "$12.507200",
+      "billed_usd": "$0.000000"
+    },
+    {
+      "model": "grok-4.7",
+      "priced_as": "grok-4.7",
+      "fast": false,
+      "events": 1,
+      "tokens": 222000,
+      "list_micro": 152000,
+      "billed_micro": 0,
+      "list_usd": "$0.152000",
+      "billed_usd": "$0.000000"
+    },
+    {
+      "model": "grok-bot-automation",
+      "priced_as": "grok-4.7",
+      "fast": false,
+      "events": 2,
+      "tokens": 148200,
+      "list_micro": 91200,
+      "billed_micro": 1350000,
+      "list_usd": "$0.091200",
+      "billed_usd": "$1.350000"
+    },
+    {
+      "model": "jev-1.14.0",
+      "priced_as": "default",
+      "fast": false,
+      "events": 1,
+      "tokens": 0,
+      "list_micro": 0,
+      "billed_micro": 0,
+      "list_usd": "$0.000000",
+      "billed_usd": "$0.000000"
+    }
+  ],
+  "tiers": [
+    {
+      "tier": "S",
+      "features": 1,
+      "sloc": 16,
+      "list_micro": 152000,
+      "billed_micro": 0,
+      "list_usd": "$0.152000",
+      "billed_usd": "$0.000000"
+    },
+    {
+      "tier": "M",
+      "features": 1,
+      "sloc": 260,
+      "list_micro": 10140000,
+      "billed_micro": 7300000,
+      "list_usd": "$10.140000",
+      "billed_usd": "$7.300000"
+    },
+    {
+      "tier": "L",
+      "features": 0,
+      "sloc": 0,
+      "list_micro": 0,
+      "billed_micro": 0,
+      "list_usd": "$0.000000",
+      "billed_usd": "$0.000000"
+    },
+    {
+      "tier": "XL",
+      "features": 1,
+      "sloc": 1710,
+      "list_micro": 17560000,
+      "billed_micro": 23900000,
+      "list_usd": "$17.560000",
+      "billed_usd": "$23.900000"
+    }
+  ],
+  "dora": {
+    "deploys": 3,
+    "deploy_source": "successful production deployments",
+    "deploys_per_week": 0.701,
+    "lead_time_us": 10800000000,
+    "lead_time": "3h 0m 0s",
+    "lead_time_identity": "testing + deploy",
+    "change_failure_rate": 0.3333333333333333,
+    "failed_changes": 1,
+    "shipped_changes": 3,
+    "time_to_restore_us": 25200000000,
+    "time_to_restore": "7h 0m 0s",
+    "time_to_restore_identity": "fixes stage on failed changes"
+  },
+  "recommendations": [
+    {
+      "rule_id": "fast-mode",
+      "action": "Turn off Fast mode for cloud agents (model picker: Fast = off) and rerun those jobs at the standard rate.",
+      "evidence": "69% of list cost was Fast (grok-4.7-high-fast), 6 events, list $27.95 of $40.70. On-demand billed on those rows was $31.45. Fast list price on the rate card is the published fast rate; the counterfactual re-prices the same tokens at the matching non-fast model.",
+      "impact": "Saves about $15.75/month billed and $14.00/month of list price.",
+      "billed_month_micro": 15746871,
+      "list_month_micro": 13995438,
+      "minutes_month": 0
+    },
+    {
+      "rule_id": "unattached-on-demand",
+      "action": "Stop on-demand runs that are not attached to a pull request (set their on-demand cap to $0, or run them only inside the included pool).",
+      "evidence": "3 on-demand events with no pull request billed $1.60 (5% of billed). Models: grok-4.7-high-fast, grok-bot-automation.",
+      "impact": "Saves about $1.60/month billed if those runs stop.",
+      "billed_month_micro": 1602225,
+      "list_month_micro": 343677,
+      "minutes_month": 0
+    },
+    {
+      "rule_id": "change-failure",
+      "action": "Block merge while required CI is red, and name an owner who reverts a bad production deploy the same day.",
+      "evidence": "1 of 3 shipped changes failed (33%): northwind/widgets#21. Median time to restore, which is the fixes stage, was 7h 0m 0s.",
+      "impact": "Holding the failure rate at 15% would avoid about 231 minutes/month of restore time at this deploy rate (successful production deployments).",
+      "billed_month_micro": 0,
+      "list_month_micro": 0,
+      "minutes_month": 231
+    },
+    {
+      "rule_id": "shrink-testing",
+      "action": "Cache the dependency install in CI and skip jobs that already passed on the same SHA. Start with northwind/widgets#21, where testing was 8h 0m 0s.",
+      "evidence": "Median testing stage is 2h 0m 0s and that is 67% of median lead time (3h 0m 0s, which is testing + deploy) across 3 features.",
+      "impact": "A 30% shorter testing stage is about 36 minutes per feature, 108 minutes/month at this feature rate.",
+      "billed_month_micro": 0,
+      "list_month_micro": 0,
+      "minutes_month": 108
+    }
+  ],
+  "reconciliation": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "list price: features + overhead = export",
+        "ok": true,
+        "detail": "$40.702400 == $40.702400"
+      },
+      {
+        "name": "billed cost: features + overhead = export",
+        "ok": true,
+        "detail": "$32.800000 == $32.800000"
+      },
+      {
+        "name": "tokens: features + overhead = export",
+        "ok": true,
+        "detail": "50278400 == 50278400"
+      },
+      {
+        "name": "events: features + overhead = export",
+        "ok": true,
+        "detail": "12 == 12"
+      },
+      {
+        "name": "list price by model = export",
+        "ok": true,
+        "detail": "$40.702400 == $40.702400"
+      },
+      {
+        "name": "billed cost by model = export",
+        "ok": true,
+        "detail": "$32.800000 == $32.800000"
+      },
+      {
+        "name": "tokens by model = export",
+        "ok": true,
+        "detail": "50278400 == 50278400"
+      },
+      {
+        "name": "events by model = export",
+        "ok": true,
+        "detail": "12 == 12"
+      },
+      {
+        "name": "northwind/widgets#18 stage list = feature list",
+        "ok": true,
+        "detail": "$10.140000 == $10.140000"
+      },
+      {
+        "name": "northwind/widgets#18 stage billed = feature billed",
+        "ok": true,
+        "detail": "$7.300000 == $7.300000"
+      },
+      {
+        "name": "northwind/widgets#18 stage tokens = feature tokens",
+        "ok": true,
+        "detail": "9215000 == 9215000"
+      },
+      {
+        "name": "northwind/widgets#18 stage events = feature events",
+        "ok": true,
+        "detail": "2 == 2"
+      },
+      {
+        "name": "northwind/widgets#18 stage durations = feature duration",
+        "ok": true,
+        "detail": "36000000000 == 36000000000"
+      },
+      {
+        "name": "northwind/widgets#18 DORA lead time = testing + deploy",
+        "ok": true,
+        "detail": "10800000000 == 10800000000"
+      },
+      {
+        "name": "northwind/widgets#18 stages are the five consecutive names",
+        "ok": true,
+        "detail": "planning → development → testing → deploy → fixes"
+      },
+      {
+        "name": "northwind/widgets#19 stage list = feature list",
+        "ok": true,
+        "detail": "$0.152000 == $0.152000"
+      },
+      {
+        "name": "northwind/widgets#19 stage billed = feature billed",
+        "ok": true,
+        "detail": "$0.000000 == $0.000000"
+      },
+      {
+        "name": "northwind/widgets#19 stage tokens = feature tokens",
+        "ok": true,
+        "detail": "222000 == 222000"
+      },
+      {
+        "name": "northwind/widgets#19 stage events = feature events",
+        "ok": true,
+        "detail": "1 == 1"
+      },
+      {
+        "name": "northwind/widgets#19 stage durations = feature duration",
+        "ok": true,
+        "detail": "6000000000 == 6000000000"
+      },
+      {
+        "name": "northwind/widgets#19 DORA lead time = testing + deploy",
+        "ok": true,
+        "detail": "2400000000 == 2400000000"
+      },
+      {
+        "name": "northwind/widgets#19 stages are the five consecutive names",
+        "ok": true,
+        "detail": "planning → development → testing → deploy → fixes"
+      },
+      {
+        "name": "northwind/widgets#21 stage list = feature list",
+        "ok": true,
+        "detail": "$17.560000 == $17.560000"
+      },
+      {
+        "name": "northwind/widgets#21 stage billed = feature billed",
+        "ok": true,
+        "detail": "$23.900000 == $23.900000"
+      },
+      {
+        "name": "northwind/widgets#21 stage tokens = feature tokens",
+        "ok": true,
+        "detail": "15480000 == 15480000"
+      },
+      {
+        "name": "northwind/widgets#21 stage events = feature events",
+        "ok": true,
+        "detail": "3 == 3"
+      },
+      {
+        "name": "northwind/widgets#21 stage durations = feature duration",
+        "ok": true,
+        "detail": "172800000000 == 172800000000"
+      },
+      {
+        "name": "northwind/widgets#21 DORA lead time = testing + deploy",
+        "ok": true,
+        "detail": "46800000000 == 46800000000"
+      },
+      {
+        "name": "northwind/widgets#21 stages are the five consecutive names",
+        "ok": true,
+        "detail": "planning → development → testing → deploy → fixes"
+      },
+      {
+        "name": "list price by tier + overhead = export",
+        "ok": true,
+        "detail": "$40.702400 == $40.702400"
+      },
+      {
+        "name": "billed cost by tier + overhead = export",
+        "ok": true,
+        "detail": "$32.800000 == $32.800000"
+      },
+      {
+        "name": "every shipped lead time is testing + deploy",
+        "ok": true,
+        "detail": "median lead time 10800000000 µs over 3 changes"
+      }
+    ]
+  },
+  "assumptions": [
+    "Included and Free rows have billed cost 0. Their list price still comes from the pricing table.",
+    "List price is rounded half-even to a micro-dollar on each event, then summed. The total is the sum of the rows, not a re-price of the totals.",
+    "Fast savings assume the invoice scales with list price: billed saving = billed × (list − non-fast list) / list, per event.",
+    "Bot and Auto skus with no published rate are priced as Grok 4.7 standard. See the pricing file.",
+    "The fixes stage is only time after acceptance (a revert, a restore, or a later commit). Rework before the first green CI stays inside testing.",
+    "DORA lead time equals the testing stage plus the deploy stage. It is not a separate overlapping window.",
+    "These model ids were missing from the pricing table and used the default rate: jev-1.14.0."
+  ]
+}
