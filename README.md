@@ -43,11 +43,19 @@ ukaf report \
   --lang en
 ```
 
-That writes `report.html`, `report.json`, and `report.md`. Open the HTML. Hebrew labels and right-to-left layout:
+That writes `report.html`, `report.json`, and `report.md`. The [sample HTML report](examples/report.html) shows list and billed totals, how stages and overhead add up, cost by tier, the priciest usage day, and ranked recommendations. It opens offline.
+
+Screenshots of that sample, in English and Hebrew, are on the [GitHub Pages showcase](https://uriber.github.io/ukaf-cli/) rather than in this repository. The same kind of walkthrough can also live on [di2ops.com](https://di2ops.com).
+
+![ukaf report, English](https://uriber.github.io/ukaf-cli/after-en.png)
+
+Generate the same report with Hebrew labels and a right-to-left layout:
 
 ```bash
 ukaf report --usage examples/usage.csv --github-fixture examples/github.json --out /tmp/ukaf-he --lang he
 ```
+
+![ukaf report, Hebrew RTL](https://uriber.github.io/ukaf-cli/after-he.png)
 
 `examples/usage.csv` is synthetic. It has the same columns as a Cursor usage export and none of anyone's real rows. Do not commit a real export.
 

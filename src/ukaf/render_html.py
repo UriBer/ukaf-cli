@@ -3,25 +3,27 @@
 from __future__ import annotations
 
 import html
+from decimal import Decimal
+from statistics import median
 
 from ukaf import SPONSOR_LINE, SPONSOR_URL
 from ukaf.dora import Dora
 from ukaf.i18n import stage_label, t
-from ukaf.money import money
+from ukaf.money import MICRO, money, mul_div_half_even
 from ukaf.recommend import Recommendation
 from ukaf.reconcile import Check
 from ukaf.serialize import _feature_prose, _opening, _rubric, _tiers
-from ukaf.story import Story
+from ukaf.story import STAGE_NAMES, Feature, Story
 from ukaf.timeutil import fmt_duration
 
-# Ink on warm paper. Stage colors are stable so a reader can match the bar to the table.
+# Stage colors stay consistent across charts and tables.
 COLORS = {
-    "planning": "#c4b49a",
-    "development": "#1f6f5b",
-    "testing": "#d4762c",
-    "deploy": "#1e4d7b",
-    "fixes": "#8c2f39",
-    "overhead": "#6e675f",
+    "planning": "#7C9CFF",
+    "development": "#4FD1C5",
+    "testing": "#F6C453",
+    "deploy": "#A78BFA",
+    "fixes": "#F87171",
+    "overhead": "#8A94B8",
 }
 
 
@@ -49,89 +51,60 @@ def render_html(
         "<body>",
         '<header class="top">',
         f'<p class="kicker">{html.escape(t(lang, "kicker"))}</p>',
-        f"<h1>{html.escape(t(lang, 'title'))}</h1>",
+        f"<h1>{t(lang, 'hero_first')} <em>{t(lang, 'hero_last')}</em></h1>",
+        _headlines(story, lang),
         f'<p class="lede">{html.escape(_opening(story, lang))}</p>',
         f'<p class="sponsor"><a href="{SPONSOR_URL}">{html.escape(t(lang, "sponsor"))}</a></p>',
         "</header>",
         "<main>",
         f'<section class="banner {status_class}">',
         f"<strong>{html.escape(t(lang, 'reconciliation'))}: {html.escape(status)}</strong>",
-        f"<span>{len(checks)} checks. "
+        f"<span>{len(checks)} {t(lang, 'checks')}. "
         + (
             "Every stage adds up to its feature, and every feature plus overhead adds up to the export."
-            if lang != "he"
+            if not hebrew
             else "כל שלב מסתכם לפיצ'ר שלו, וכל הפיצ'רים ועוד התקורה מסתכמים לייצוא."
         )
         + "</span>",
         "</section>",
-        f"<h2>{html.escape(t(lang, 'features_heading'))}</h2>",
+        _card("waterfall", t(lang, "stage_story"), _waterfall(story, lang)),
+        _card("tiers", t(lang, "tier_story"), _tier_breakdown(story, lang)),
+        _card("daily", t(lang, "priciest_day"), _daily(story, lang)),
+        _card("recommendations", t(lang, "recommendations"), _recs(recommendations, lang, hebrew)),
+        _card("delivery", t(lang, "dora"), _dora_block(dora, lang, hebrew)),
     ]
-    for feature in story.features:
-        parts.append(_feature_section(feature, lang, hebrew))
-    parts.append(f"<h2>{html.escape(t(lang, 'overhead'))}</h2>")
-    parts.append(
-        "<p>"
-        + (
-            "Spend with no pull request. It is not a sixth stage inside a feature, and it is not folded into a feature to make the chart look tidier."
-            if lang != "he"
-            else "הוצאה בלי בקשת משיכה. זה לא שלב שישי בתוך פיצ'ר, והוא לא נדחף לפיצ'ר כדי לייפות את התרשים."
+    details = [
+        _details(t(lang, "models"), _model_table(story, lang)),
+        _details(
+            t(lang, "reconciliation"),
+            "<ul class='checks'>"
+            + "".join(
+                f"<li class='{('ok' if item.ok else 'bad')}'><code>{'OK' if item.ok else 'FAIL'}</code> "
+                f"{html.escape(item.name)} — {html.escape(item.detail)}</li>"
+                for item in checks
+            )
+            + "</ul>",
+        ),
+        _details(
+            t(lang, "assumptions"),
+            "<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in story.assumptions) + "</ul>",
+        ),
+    ]
+    if story.features:
+        details.append(
+            _details(
+                t(lang, "features_heading"),
+                "".join(_feature_section(feature, lang, hebrew) for feature in story.features),
+            )
         )
-        + "</p>"
-    )
-    parts.append(
-        "<table><thead><tr>"
-        f"<th>{html.escape(t(lang, 'events'))}</th>"
-        f"<th>{html.escape(t(lang, 'tokens'))}</th>"
-        f"<th>{html.escape(t(lang, 'list'))}</th>"
-        f"<th>{html.escape(t(lang, 'billed'))}</th>"
-        "</tr></thead><tbody><tr>"
-        f"<td>{story.overhead.events}</td>"
-        f"<td>{story.overhead.tokens}</td>"
-        f"<td>{money(story.overhead.list_micro)}</td>"
-        f"<td>{money(story.overhead.billed_micro)}</td>"
-        "</tr></tbody></table>"
-    )
-    parts.append(f"<h2>{html.escape(t(lang, 'waterfall'))}</h2>")
-    parts.append(_waterfall(story, lang))
-    parts.append(f"<h2>{html.escape(t(lang, 'reconciliation'))}</h2>")
-    parts.append("<ul class='checks'>")
-    for item in checks:
-        mark = "ok" if item.ok else "bad"
-        parts.append(
-            f"<li class='{mark}'><code>{'OK' if item.ok else 'FAIL'}</code> "
-            f"{html.escape(item.name)} — {html.escape(item.detail)}</li>"
-        )
-    parts.append("</ul>")
-    parts.append(f"<h2>{html.escape(t(lang, 'models'))}</h2>")
-    parts.append(
-        "<p>"
-        + (
-            "This is the same export total, split by model. Do not add it to the feature table."
-            if lang != "he"
-            else "זה אותו סה״כ של הייצוא, בחלוקה לפי מודל. אל תחברו אותו לטבלת הפיצ'רים."
-        )
-        + "</p>"
-    )
-    parts.append(_model_table(story, lang))
-    parts.append(f"<h2>{html.escape(t(lang, 'tiers'))}</h2>")
-    parts.append(f"<p>{html.escape(_rubric(lang))}</p>")
-    parts.append(_tier_table(story, lang))
-    parts.append(f"<h2>{html.escape(t(lang, 'dora'))}</h2>")
-    parts.append(_dora_block(dora, lang, hebrew))
-    parts.append(f"<h2>{html.escape(t(lang, 'recommendations'))}</h2>")
-    parts.append(_recs(recommendations, lang, hebrew))
-    parts.append(f"<h2>{html.escape(t(lang, 'assumptions'))}</h2>")
-    parts.append("<ul>")
-    for item in story.assumptions:
-        parts.append(f"<li>{html.escape(item)}</li>")
-    parts.append("</ul>")
+    parts.append(_card("details", t(lang, "report_details"), "".join(details)))
     parts.append("</main>")
     parts.append(f"<footer>{html.escape(SPONSOR_LINE)}</footer>")
     parts.append("</body></html>")
     return "\n".join(parts) + "\n"
 
 
-def _feature_section(feature, lang: str, hebrew: bool) -> str:
+def _feature_section(feature: Feature, lang: str, hebrew: bool) -> str:
     rows = []
     for stage in feature.stages:
         rows.append(
@@ -177,7 +150,7 @@ def _feature_section(feature, lang: str, hebrew: bool) -> str:
     )
 
 
-def _stacked(feature) -> str:
+def _stacked(feature: Feature) -> str:
     total = feature.duration_us or 1
     x = 0.0
     rects = []
@@ -189,54 +162,6 @@ def _stacked(feature) -> str:
         )
         x += width
     return f"<svg class='bar' viewBox='0 0 100 18' role='img' aria-hidden='true'>{''.join(rects)}</svg>"
-
-
-def _waterfall(story: Story, lang: str) -> str:
-    rows = [
-        (f"{feature.repo}#{feature.number}", feature.list_micro, feature.billed_micro, COLORS["development"])
-        for feature in story.features
-    ]
-    rows.append((t(lang, "overhead"), story.overhead.list_micro, story.overhead.billed_micro, COLORS["overhead"]))
-    rows.append((t(lang, "total"), story.list_micro, story.billed_micro, "#1c1915"))
-    peak = max((max(item[1], item[2]) for item in rows), default=1) or 1
-    width = 640
-    row_h = 36
-    height = row_h * len(rows) + 8
-    label_w = 150
-    chart_w = width - label_w - 16
-    svg = [
-        f"<svg class='waterfall' viewBox='0 0 {width} {height}' role='img'>",
-    ]
-    for index, (label, listed, billed, color) in enumerate(rows):
-        y = 8 + index * row_h
-        is_total = index == len(rows) - 1
-        bar_w = chart_w * (listed / peak) if peak else 0
-        billed_w = chart_w * (billed / peak) if peak else 0
-        svg.append(
-            f"<text x='0' y='{y + 16}' class='wlabel'>{html.escape(label)}</text>"
-            f"<rect x='{label_w}' y='{y}' width='{bar_w:.2f}' height='14' fill='{color}' "
-            f"opacity='{'1' if is_total else '0.9'}'></rect>"
-            f"<rect x='{label_w}' y='{y + 16}' width='{billed_w:.2f}' height='8' fill='{color}' "
-            f"opacity='0.45'></rect>"
-        )
-    svg.append("</svg>")
-    table = [
-        "<table><thead><tr><th></th>"
-        f"<th>{html.escape(t(lang, 'list'))}</th><th>{html.escape(t(lang, 'billed'))}</th>"
-        "</tr></thead><tbody>"
-    ]
-    for label, listed, billed, _color in rows:
-        tag = "th" if label == t(lang, "total") else "td"
-        table.append(f"<tr><{tag}>{html.escape(label)}</{tag}><td>{money(listed)}</td><td>{money(billed)}</td></tr>")
-    table.append("</tbody></table>")
-    legend = (
-        "<p class='legend'>Upper bar is list price. Lower bar is billed. "
-        "The last row is the export total, equal to the sum of the rows above.</p>"
-        if lang != "he"
-        else "<p class='legend'>הפס העליון הוא מחיר מחירון. הפס התחתון הוא החיוב. "
-        "השורה האחרונה היא סה״כ הייצוא, ושווה לסכום השורות שמעליה.</p>"
-    )
-    return legend + "".join(svg) + "".join(table)
 
 
 def _model_table(story: Story, lang: str) -> str:
@@ -345,13 +270,13 @@ def _recs(recommendations: list[Recommendation], lang: str, hebrew: bool) -> str
         empty = "No rule fired on this window." if lang != "he" else "אף כלל לא הופעל בחלון הזה."
         return f"<p>{html.escape(empty)}</p>"
     blocks = []
-    for index, item in enumerate(recommendations, start=1):
+    for item in recommendations:
         action = item.action_he if hebrew else item.action_en
         evidence = item.evidence_he if hebrew else item.evidence_en
         impact = item.impact_he if hebrew else item.impact_en
         blocks.append(
             "<article class='rec'>"
-            f"<h3>{index}. {html.escape(action)}</h3>"
+            f"<h3>{html.escape(action)}</h3>"
             f"<p><strong>{html.escape(t(lang, 'evidence'))}.</strong> {html.escape(evidence)}</p>"
             f"<p><strong>{html.escape(t(lang, 'impact'))}.</strong> {html.escape(impact)}</p>"
             "</article>"
@@ -359,44 +284,301 @@ def _recs(recommendations: list[Recommendation], lang: str, hebrew: bool) -> str
     return "".join(blocks)
 
 
+def _display_money(micro: int) -> str:
+    if 0 < abs(micro) < MICRO // 100:
+        return money(micro)
+    return f"${Decimal(micro) / MICRO:,.2f}" if micro >= 0 else f"-${Decimal(-micro) / MICRO:,.2f}"
+
+
+def _card(section_id: str, title: str, body: str) -> str:
+    return f"<section class='card' id='{section_id}'><h2>{html.escape(title)}</h2>{body}</section>"
+
+
+def _details(label: str, body: str) -> str:
+    return f"<details><summary>{html.escape(label)}</summary>{body}</details>"
+
+
+def _tile(label: str, value: str, color: str = "") -> str:
+    return f"<div class='card'><small>{label}</small><strong class='{color}'><bdi>{value}</bdi></strong></div>"
+
+
+def _headlines(story: Story, lang: str) -> str:
+    count = len(story.features)
+    attributed = story.list_micro - story.overhead.list_micro
+    average = _display_money(mul_div_half_even(attributed, 1, count)) if count else "—"
+    return (
+        "<div class='metrics headline'>"
+        + _tile(t(lang, "export_list"), _display_money(story.list_micro), "list")
+        + _tile(t(lang, "export_billed"), _display_money(story.billed_micro), "billed")
+        + _tile(t(lang, "per_feature"), average)
+        + _tile(t(lang, "features_heading"), str(count))
+        + "</div>"
+    )
+
+
+def _rect(x: float, width: float, y1: float, y2: float, color: str, label: str) -> str:
+    return (
+        f"<rect x='{x:.2f}' y='{min(y1, y2):.2f}' width='{width:.2f}' height='{abs(y1 - y2):.2f}' "
+        f"rx='5' fill='{color}'><title>{html.escape(label)}</title></rect>"
+    )
+
+
+def _cost_table(rows: list[tuple[str, int, int, str]], header: str, lang: str) -> str:
+    return (
+        f"<table><thead><tr><th>{html.escape(header)}</th><th>{t(lang, 'list')}</th>"
+        f"<th>{t(lang, 'billed')}</th></tr></thead><tbody>"
+        + "".join(
+            f"<tr><th scope='row'><span class='swatch' style='background:{color}'></span>{html.escape(label)}</th>"
+            f"<td>{money(listed)}</td><td>{money(billed)}</td></tr>"
+            for label, listed, billed, color in rows
+        )
+        + "</tbody></table>"
+    )
+
+
+def _waterfall(story: Story, lang: str) -> str:
+    stages = {name: [0, 0] for name in STAGE_NAMES}
+    for feature in story.features:
+        for stage in feature.stages:
+            stages[stage.name][0] += stage.list_micro
+            stages[stage.name][1] += stage.billed_micro
+    rows = [(t(lang, name), *stages[name], COLORS[name]) for name in STAGE_NAMES]
+    overhead = (t(lang, "overhead"), story.overhead.list_micro, story.overhead.billed_micro, COLORS["overhead"])
+    total = (t(lang, "total"), story.list_micro, story.billed_micro, "#E8ECF8")
+    rows.extend((overhead, total))
+
+    steps = []
+    cumulative = 0
+    for _, listed, _, _ in rows[:-1]:
+        steps.append((cumulative, cumulative + listed))
+        cumulative += listed
+    steps.append((0, story.list_micro))
+    low = min(min(step) for step in steps)
+    high = max(max(step) for step in steps)
+
+    def y(value: int) -> float:
+        return 203 - 166 * (value - low) / (high - low or 1)
+
+    svg = [
+        "<svg class='chart' viewBox='0 0 840 214' role='img' "
+        f"aria-label='{t(lang, 'stage_story')} · {t(lang, 'list')}'>"
+    ]
+    for tick in range(5):
+        grid_y = 37 + tick * 166 / 4
+        svg.append(f"<path class='gridline' d='M0 {grid_y}H840'/>")
+    svg.append(f"<path class='baseline' d='M0 {y(0):.2f}H840'/>")
+    for index, ((label, listed, _, color), (start, end)) in enumerate(zip(rows, steps, strict=True)):
+        x = index * 120 + 23
+        svg.append(_rect(x, 74, y(start), y(end), color, f"{label} · {money(listed)}"))
+        if index < len(steps) - 1:
+            svg.append(f"<path class='connector' d='M{x + 74} {y(end):.2f}h46'/>")
+        svg.append(
+            f"<text x='{x + 37}' y='{min(y(start), y(end)) - 10:.2f}' text-anchor='middle' "
+            f"class='chart-value' direction='ltr'>{_display_money(listed)}</text>"
+        )
+    svg.append("</svg>")
+    labels = (
+        "<div class='chart-labels'>"
+        + "".join(f"<span dir='auto'>{html.escape(label)}</span>" for label, *_ in rows)
+        + "</div>"
+    )
+    features = [
+        (f"{feature.repo}#{feature.number}", feature.list_micro, feature.billed_micro, COLORS["development"])
+        for feature in story.features
+    ]
+    return (
+        f"<p>{t(lang, 'stage_caption')}</p>"
+        f"<div class='chart-scroll' dir='ltr'><div class='waterfall'>{''.join(svg)}{labels}</div></div>"
+        + _cost_table(rows, t(lang, "stage"), lang)
+        + _details(
+            t(lang, "features_heading") + " + " + t(lang, "overhead"),
+            _cost_table([*features, overhead, total], t(lang, "feature"), lang)
+            + f"<p>{t(lang, 'overhead')} · {story.overhead.events} {t(lang, 'events')} · "
+            f"{story.overhead.tokens} {t(lang, 'tokens')}</p>",
+        )
+    )
+
+
+def _tier_breakdown(story: Story, lang: str) -> str:
+    rows = _tiers(story)
+    averages = [mul_div_half_even(row["list_micro"], 1, row["features"]) if row["features"] else 0 for row in rows]
+    peak = max(map(abs, averages)) or 1
+    bars = "".join(
+        f"<div class='tier-row'><strong class='tier-badge'>{row['tier']}</strong><div>"
+        f"<div class='tier-meta'><span>{row['features']} {t(lang, 'features_heading')} · {row['sloc']} SLOC</span>"
+        f"<span>{t(lang, 'list')} <bdi>{_display_money(row['list_micro'])}</bdi> · "
+        f"{t(lang, 'billed')} <bdi>{_display_money(row['billed_micro'])}</bdi></span></div>"
+        f"<div class='tier-bar' aria-hidden='true'><span style='width:{abs(average) / peak:.4%}'></span></div></div>"
+        f"<strong><bdi>{_display_money(average) if row['features'] else '—'}</bdi>"
+        f"<small>{t(lang, 'per_feature')}</small></strong></div>"
+        for row, average in zip(rows, averages, strict=True)
+    )
+    return f"<p>{html.escape(_rubric(lang))}</p>{bars}" + _details(t(lang, "tiers"), _tier_table(story, lang))
+
+
+def _daily(story: Story, lang: str) -> str:
+    days = story.daily_spend
+    if not days:
+        return f"<p>{t(lang, 'no_daily')}</p>"
+    priciest = max(days, key=lambda row: row.list_micro)
+    typical = round(median(Decimal(row.list_micro) for row in days))
+    bases = [row.list_micro - row.fast_list_micro for row in days]
+    totals = [row.list_micro for row in days]
+    low = min(0, min(bases), min(totals))
+    high = max(0, max(bases), max(totals))
+
+    def y(value: int) -> float:
+        return 172 - 145 * (value - low) / (high - low or 1)
+
+    width = max(640, len(days) * 42)
+    gap = width / len(days)
+    bar_width = min(gap * 0.66, 78)
+    svg = [
+        f"<svg class='chart' style='min-width:{width * 0.72:.0f}px' viewBox='0 0 {width} 210' role='img' "
+        f"aria-label='{t(lang, 'daily_caption')}'>",
+        f"<path class='baseline' d='M0 {y(0):.2f}H{width}'/>",
+    ]
+    for index, (row, base) in enumerate(zip(days, bases, strict=True)):
+        center = gap * (index + 0.5)
+        x = center - bar_width / 2
+        svg.append(_rect(x, bar_width, y(0), y(base), COLORS["planning"], f"{row.day} · {money(base)}"))
+        if row.fast_list_micro:
+            svg.append(
+                _rect(
+                    x,
+                    bar_width,
+                    y(base),
+                    y(row.list_micro),
+                    COLORS["fixes"],
+                    f"{row.day} · Fast {money(row.fast_list_micro)}",
+                )
+            )
+        highlight = " class='peak-date'" if row is priciest else ""
+        svg.append(
+            f"<text x='{center:.2f}' y='197' text-anchor='middle' direction='ltr'{highlight}>{row.day:%m-%d}</text>"
+        )
+    svg.append(f"<path class='median' d='M0 {y(typical):.2f}H{width}'/></svg>")
+    table = (
+        f"<table><thead><tr><th>UTC</th><th>{t(lang, 'list')}</th><th>{t(lang, 'billed')}</th>"
+        "<th>Fast</th></tr></thead><tbody>"
+        + "".join(
+            f"<tr><th scope='row'><bdi>{row.day}</bdi></th><td>{money(row.list_micro)}</td>"
+            f"<td>{money(row.billed_micro)}</td><td>{money(row.fast_list_micro)}</td></tr>"
+            for row in days
+        )
+        + "</tbody></table>"
+    )
+    return (
+        f"<p>{t(lang, 'daily_caption')}</p><div class='metrics daily-metrics'>"
+        + _tile(f"<bdi>{priciest.day}</bdi> · {t(lang, 'list')}", _display_money(priciest.list_micro), "list")
+        + _tile(t(lang, "billed"), _display_money(priciest.billed_micro), "billed")
+        + _tile(t(lang, "fast_on_peak"), _display_money(priciest.fast_list_micro), "fast")
+        + f"</div><div class='chart-scroll' dir='ltr'>{''.join(svg)}</div>"
+        f"<p class='legend'><span class='swatch list-swatch'></span>{t(lang, 'standard_spend')} · "
+        f"<span class='swatch fast-swatch'></span>Fast · "
+        f"<span class='median-key'></span>{t(lang, 'daily_baseline')} <bdi>{_display_money(typical)}</bdi></p>"
+        + _details(t(lang, "daily_details"), table)
+    )
+
+
 _CSS = """
-:root { color-scheme: light; }
+:root {
+  color-scheme: dark;
+  --paper: #0b1020;
+  --card: #141b33;
+  --line: #2e3a62;
+  --ink: #e8ecf8;
+  --muted: #a9b3d6;
+  --blue: #7c9cff;
+  --teal: #4fd1c5;
+  --gold: #f6c453;
+  --red: #f87171;
+}
 * { box-sizing: border-box; }
 body {
-  margin: 0 auto;
-  max-width: 880px;
-  padding: 2.5rem 1.25rem 4rem;
-  background: #f4efe6;
-  color: #1c1915;
-  font: 16px/1.5 "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+  margin: 0;
+  padding: clamp(1rem, 4vw, 3.5rem);
+  min-height: 100vh;
+  background: radial-gradient(1100px 620px at 85% -140px, #24306b, transparent 75%), var(--paper);
+  color: var(--ink);
+  font: 1rem/1.55 system-ui, sans-serif;
 }
-h1 { font-size: 2.1rem; line-height: 1.15; margin: 0.2rem 0 0.8rem; letter-spacing: -0.02em; }
-h2 { margin-top: 2.4rem; font-size: 1.35rem; }
-h3 { margin-bottom: 0.2rem; font-size: 1.1rem; }
-a { color: #1e4d7b; }
-.kicker { letter-spacing: 0.16em; text-transform: uppercase; font-family: "Source Sans 3", "Segoe UI", sans-serif; font-size: 0.78rem; margin: 0; }
-.lede { font-size: 1.12rem; }
-.sponsor { font-family: "Segoe UI", sans-serif; font-size: 0.9rem; }
-.banner { display: flex; gap: 0.8rem; align-items: baseline; padding: 0.7rem 0.9rem; border: 1px solid; margin: 1.2rem 0; }
-.banner.pass { background: #e5f2ea; border-color: #1f6f5b; }
-.banner.fail { background: #f8e4e2; border-color: #8c2f39; }
-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-family: "Segoe UI", sans-serif; font-size: 0.92rem; margin: 0.6rem 0 1rem; }
-th, td { text-align: start; padding: 0.35rem 0.4rem; border-bottom: 1px solid #ddd4c6; }
-th { font-weight: 600; }
-tr.sum td, tr.sum th { border-top: 2px solid #1c1915; font-weight: 650; }
-.swatch { display: inline-block; width: 0.7rem; height: 0.7rem; margin-inline-end: 0.4rem; vertical-align: middle; }
-.bar { width: 100%; height: 18px; display: block; margin: 0.4rem 0 0.6rem; }
-.waterfall { width: 100%; height: auto; }
-.wlabel { font: 12px "Segoe UI", sans-serif; fill: #1c1915; }
-.feature { padding-bottom: 0.4rem; border-bottom: 1px solid #e3dacb; margin-bottom: 1.2rem; }
-.meta, .identity, .legend { font-family: "Segoe UI", sans-serif; font-size: 0.88rem; color: #3d3832; }
-.checks { padding-inline-start: 1.1rem; font-family: "Segoe UI", sans-serif; font-size: 0.88rem; }
-.checks li.bad { color: #8c2f39; font-weight: 650; }
-.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.8rem; }
-.metrics div { background: #fffdf8; border: 1px solid #e3dacb; padding: 0.7rem; }
-.metrics span { display: block; font-size: 1.25rem; }
-.metrics small { display: block; color: #3d3832; font-family: "Segoe UI", sans-serif; }
-.rec { background: #fffdf8; border-inline-start: 4px solid #1f6f5b; padding: 0.2rem 0.9rem; margin: 0.8rem 0; }
-footer { margin-top: 3rem; font-family: "Segoe UI", sans-serif; font-size: 0.85rem; color: #3d3832; }
-code { font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.top, main, footer { max-width: 1080px; margin-inline: auto; }
+h1, h2, h3, p { margin-block: 0; }
+h1, h2, h3 { line-height: 1.12; }
+h1 { max-width: 16ch; font-size: clamp(2.5rem, 6.4vw, 4.6rem); letter-spacing: -.045em; margin-block: 1rem 1.5rem; }
+h2 { font-size: clamp(1.55rem, 3.3vw, 2.45rem); letter-spacing: -.035em; margin-bottom: .6rem; }
+h3 { font-size: 1.13rem; }
+h1 em { color: var(--teal); font-style: normal; }
+p { color: var(--muted); margin-block: .6rem; }
+a { color: #a9beff; text-underline-offset: .2em; }
+.kicker {
+  display: inline-block; margin: 0; padding: .25rem .8rem;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink);
+}
+.sponsor { font-size: .85rem; }
+.lede { max-width: 86ch; overflow-wrap: anywhere; }
+.card {
+  min-width: 0; padding: clamp(.85rem, 2.5vw, 1.65rem);
+  border: 1px solid var(--line); border-radius: 1.25rem; background: var(--card);
+}
+main > .card, .banner { margin-block: 1rem; }
+.banner {
+  display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .7rem 1rem;
+  border: 1px solid var(--line); border-radius: .75rem; color: var(--muted);
+}
+.banner.pass strong, .billed { color: var(--teal); }
+.banner.fail strong, .fast, .checks .bad { color: var(--red); }
+.list { color: var(--blue); }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; }
+.metrics small, .tier-row small { display: block; color: var(--muted); font-weight: 500; }
+.metrics strong, .metrics div > span {
+  display: block; font-size: clamp(1.4rem, 3.5vw, 2.65rem);
+  line-height: 1.16; font-weight: 800; letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+#delivery .metrics div, .daily-metrics .card { padding: .8rem; border-radius: .8rem; background: #10162c; }
+.daily-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 1rem; }
+.chart-scroll { overflow-x: auto; }
+.chart { display: block; width: 100%; height: auto; font: 15px system-ui, sans-serif; fill: var(--muted); }
+.chart-value, .peak-date { fill: var(--ink); font-weight: 800; }
+.chart-value { font-size: 17px; }
+.waterfall { min-width: 570px; }
+.chart-labels { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: .8rem; color: var(--muted); }
+.chart-labels span { padding-inline: .25rem; }
+.gridline { stroke: var(--line); opacity: .55; }
+.baseline, .connector { stroke: #8794bb; }
+.connector, .median { stroke-dasharray: 5 5; }
+.median { stroke: var(--gold); stroke-width: 1.5px; }
+.median-key { display: inline-block; width: 1rem; border-top: 2px dashed var(--gold); vertical-align: middle; }
+table { width: 100%; border-collapse: collapse; font-size: .87rem; margin-block: .6rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: start; padding: .38rem .45rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+th { font-weight: 650; }
+thead, .meta, .identity, .legend { color: var(--muted); font-size: .86rem; }
+tr.sum, #waterfall > table tr:last-child { background: #1e2850; font-weight: 700; }
+.swatch { display: inline-block; width: .65rem; height: .65rem; border-radius: .15rem; margin-inline-end: .4rem; }
+.list-swatch { background: var(--blue); }
+.fast-swatch { background: var(--red); }
+.bar { width: 100%; height: 14px; display: block; border-radius: 6px; margin-block: .8rem; }
+details { overflow-x: auto; margin-top: .8rem; padding-top: .65rem; border-top: 1px solid var(--line); }
+summary { cursor: pointer; color: #cad3f4; font-weight: 650; }
+.feature { padding-block: 1rem; border-bottom: 1px solid var(--line); }
+.tier-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr) minmax(6rem, auto); gap: .8rem; align-items: center; margin-block: 1rem; }
+.tier-badge { border-radius: .65rem; padding: .5rem 0; background: #1e2850; color: var(--gold); text-align: center; font-size: 1.2rem; }
+.tier-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .1rem .7rem; color: var(--muted); font-size: .82rem; }
+.tier-bar { height: .8rem; margin-top: .35rem; border-radius: 999px; background: #222c51; overflow: hidden; }
+.tier-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--blue), #a78bfa); }
+.rec { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .8rem; margin-top: .7rem; background: #10162c; }
+.rec:first-of-type { border-color: var(--teal); }
+.rec p { margin-bottom: 0; }
+.rec p strong { color: var(--gold); }
+.rec p:last-child strong { color: var(--teal); }
+footer { margin-top: 2rem; color: var(--muted); font-size: .85rem; }
+@media (max-width: 680px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tier-row { grid-template-columns: 2.3rem minmax(0, 1fr); gap: .4rem .7rem; }
+  .tier-row > strong:last-child { grid-column: 2; }
+  table { min-width: 275px; }
+  .card { overflow-x: auto; }
+}
 """
