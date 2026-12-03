@@ -1,0 +1,3 @@
+include LICENSE README.md server.json
+recursive-include examples *.csv *.json *.html *.md
+recursive-include skills *.md

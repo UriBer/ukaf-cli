@@ -1,36 +1,46 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ukaf-cli"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Story-style cost and delivery dashboard for AI coding-agent usage"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Uri Berman" }]
-keywords = ["cursor", "dora", "cost", "cli", "agents"]
+keywords = ["cursor", "dora", "cost-analysis", "cli", "coding-agents", "lead-time", "mcp"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+mcp = ["mcp>=2.3,<3"]
+dev = ["ukaf-cli[mcp]", "pytest>=8", "ruff>=0.6"]
 
 [project.urls]
 Homepage = "https://github.com/UriBer/ukaf-cli"
 Sponsorship = "https://github.com/sponsors/UriBer"
+Source = "https://github.com/UriBer/ukaf-cli"
+Changelog = "https://github.com/UriBer/ukaf-cli/releases"
 Issues = "https://github.com/UriBer/ukaf-cli/issues"
 
 [project.scripts]
 ukaf = "ukaf.cli:main"
+# Match the PyPI package name for Registry clients that run uvx by identifier.
+ukaf-cli = "ukaf.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "ukaf.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

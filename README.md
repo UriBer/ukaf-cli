@@ -1,5 +1,7 @@
 # ukaf
 
+<!-- mcp-name: io.github.UriBer/ukaf-cli -->
+
 [![Sponsor](https://img.shields.io/badge/sponsor-ukaf-ea4aaa?logo=github-sponsors)](https://github.com/sponsors/UriBer)
 [![CI](https://github.com/UriBer/ukaf-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/UriBer/ukaf-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -10,15 +12,34 @@ ukaf reads a Cursor usage CSV and the pull requests that went with it, then tell
 
 There is no second clock. Lead time is testing plus deploy. Time to restore is the fixes stage. You will not see "launch → merge" sitting next to "PR open → merge".
 
+## Install
+
+Use Python 3.11 or later.
+
+| Method | Command |
+| --- | --- |
+| pipx | `pipx install ukaf-cli` |
+| uvx | `uvx --from ukaf-cli ukaf --version` |
+| pip | `python -m pip install ukaf-cli` |
+| Homebrew | `brew install UriBer/tap/ukaf-cli` |
+
+To install from source:
+
+```bash
+git clone https://github.com/UriBer/ukaf-cli.git
+cd ukaf-cli
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+```
+
 ## Quickstart
 
 ```bash
-pip install -e ".[dev]"
-
 ukaf report \
   --usage examples/usage.csv \
   --github-fixture examples/github.json \
-  --out examples \
+  --out ./out \
   --lang en
 ```
 
@@ -73,6 +94,62 @@ Cost by tier is a partition of feature spend. Overhead is a separate row. Those 
 ## Recommendations
 
 Rules only. Each one names the action, the evidence from this window, and a monthly estimate in dollars or minutes. They are ranked by billed saving, then list-price saving, then minutes. Nothing in the report says "consider optimizing your workflow."
+
+## MCP server
+
+The stdio server uses the optional MCP extra. Run it with `uvx --from "ukaf-cli[mcp]" ukaf mcp` or install the extra with `pip install "ukaf-cli[mcp]"` and run `ukaf mcp`. Supply paths readable by the local server. Absolute paths work regardless of the client's working directory.
+
+### Cursor
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=ukaf&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJ1a2FmLWNsaVttY3BdIiwidWthZiIsIm1jcCJdfQ%3D%3D)
+
+[Add to Cursor](https://cursor.com/en/install-mcp?name=ukaf&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJ1a2FmLWNsaVttY3BdIiwidWthZiIsIm1jcCJdfQ%3D%3D) or add this to `.cursor/mcp.json`.
+
+```json
+{
+  "mcpServers": {
+    "ukaf": {
+      "command": "uvx",
+      "args": ["--from", "ukaf-cli[mcp]", "ukaf", "mcp"]
+    }
+  }
+}
+```
+
+### Claude Code
+
+```bash
+claude mcp add ukaf -- uvx --from "ukaf-cli[mcp]" ukaf mcp
+```
+
+### Codex
+
+Add this to `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.ukaf]
+command = "uvx"
+args = ["--from", "ukaf-cli[mcp]", "ukaf", "mcp"]
+```
+
+Or run:
+
+```bash
+codex mcp add ukaf -- uvx --from "ukaf-cli[mcp]" ukaf mcp
+```
+
+### Tools
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `build_report` | `usage_csv`, `out_dir`; optional `github_fixture`, `lang` (`en` or `he`), `pricing` | HTML, JSON, and Markdown paths, plus headline totals. Omitting the fixture puts usage in overhead. |
+| `cost_per_feature` | `usage_csv`, `github_fixture` | Per-feature list and billed costs, stage breakdown, and tier. |
+| `recommendations` | `usage_csv`, `github_fixture` | Ranked actions with evidence and estimated impact. |
+| `dora_summary` | `usage_csv`, `github_fixture` | Deployment frequency, median lead time, failure rate, and restore time. |
+
+## Agent skill
+
+Copy the [`skills/ukaf-cli` directory](skills/ukaf-cli) from this repo to `~/.cursor/skills/` or your project's `.claude/skills/`. You can also use `npx skills add UriBer/ukaf-cli`.
 
 ## Sponsorship
 

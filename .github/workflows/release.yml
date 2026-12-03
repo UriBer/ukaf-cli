@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (SHA-256 repo)
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}.git" .
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build and check distributions
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Install wheel and test dependencies
+        run: python -m pip install "ukaf-cli[dev] @ file://$PWD/$(ls dist/*.whl)"
+      - name: Verify tag and MCP Registry versions
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from importlib.metadata import version
+          from pathlib import Path
+
+          package_version = version("ukaf-cli")
+          tag = os.environ["GITHUB_REF_NAME"]
+          if tag != f"v{package_version}":
+              raise SystemExit(f"Tag {tag} does not match package version {package_version}")
+          registry = json.loads(Path("server.json").read_text())
+          if registry["version"] != package_version or registry["packages"][0]["version"] != package_version:
+              raise SystemExit(f"server.json versions must both match {package_version}")
+          PY
+      - name: Test
+        run: python -m pytest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/*
+          if-no-files-found: error
+
+  publish-pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --repo "$GITHUB_REPOSITORY"

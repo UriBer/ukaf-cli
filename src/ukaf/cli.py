@@ -8,15 +8,9 @@ from pathlib import Path
 
 from ukaf import SPONSOR_LINE, __version__
 from ukaf.delivery import load_fixture
-from ukaf.dora import dora_for
 from ukaf.github_api import GitHubError, fetch_pulls
-from ukaf.pricing import default_pricing_path, load_pricing
-from ukaf.recommend import recommend
-from ukaf.reconcile import ReconciliationError, assert_reconciled
-from ukaf.render_html import render_html
-from ukaf.serialize import dumps_json, render_markdown, story_document
-from ukaf.story import build_story
-from ukaf.usage import load_usage
+from ukaf.reconcile import ReconciliationError
+from ukaf.reporting import analyze, load_events, write_report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     report.add_argument("--lang", choices=("en", "he"), default="en")
     report.add_argument("--out", type=Path, required=True, help="directory for report.html, report.json, report.md")
 
+    sub.add_parser("mcp", help="run the MCP server over stdio")
+
     args = parser.parse_args(argv)
     if args.version or args.command is None and argv == ["--version"]:
         print(SPONSOR_LINE)
@@ -47,6 +43,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         print()
         print(SPONSOR_LINE)
+        return 0
+    if args.command == "mcp":
+        try:
+            from ukaf.mcp_server import run
+        except ModuleNotFoundError as exc:
+            if exc.name != "mcp":
+                raise
+            print('ukaf: MCP support requires pip install "ukaf-cli[mcp]"', file=sys.stderr)
+            return 2
+        run()
         return 0
     try:
         return _report(args)
@@ -58,8 +64,7 @@ def main(argv: list[str] | None = None) -> int:
 def _report(args: argparse.Namespace) -> int:
     if bool(args.github_fixture) == bool(args.repo):
         raise ValueError("pass exactly one of --github-fixture or --repo")
-    card = load_pricing(args.pricing or default_pricing_path())
-    events = load_usage(args.usage, card, team_token_rate=args.team_token_rate)
+    events = load_events(args.usage, args.pricing, team_token_rate=args.team_token_rate)
     if args.github_fixture:
         pulls = load_fixture(args.github_fixture)
     else:
@@ -69,19 +74,9 @@ def _report(args: argparse.Namespace) -> int:
             until=args.until,
             max_pulls=args.max_prs,
         )
-    story = build_story(events, pulls)
-    dora = dora_for(story)
-    checks = assert_reconciled(story, dora)
-    recommendations = recommend(story, dora)
-    document = story_document(story, dora, checks, recommendations, lang=args.lang)
-    html_text = render_html(story, dora, checks, recommendations, lang=args.lang)
-    markdown = render_markdown(story, dora, checks, recommendations, lang=args.lang)
-    out = args.out
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "report.html").write_text(html_text, encoding="utf-8")
-    (out / "report.json").write_text(dumps_json(document), encoding="utf-8")
-    (out / "report.md").write_text(markdown, encoding="utf-8")
-    print(f"wrote {out / 'report.html'}")
+    analysis = analyze(events, pulls)
+    paths, document = write_report(analysis, args.out, lang=args.lang)
+    print(f"wrote {paths['html']}")
     print(f"list {document['totals']['list_usd']}  billed {document['totals']['billed_usd']}")
     print(SPONSOR_LINE)
     if not document["reconciliation"]["ok"]:

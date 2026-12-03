@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.UriBer/ukaf-cli",
+  "description": "Analyze Cursor and coding-agent spend per feature, DORA metrics, and lead time.",
+  "repository": {
+    "url": "https://github.com/UriBer/ukaf-cli",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "ukaf-cli",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" },
+      "runtimeHint": "uvx",
+      "runtimeArguments": [{ "type": "named", "name": "--with", "value": "ukaf-cli[mcp]" }],
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}
