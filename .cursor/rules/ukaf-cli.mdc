@@ -1,0 +1,7 @@
+---
+description: Analyze Cursor usage CSV exports, feature costs, DORA metrics, and lead time with ukaf.
+globs: ["**/usage.csv", "**/report.json"]
+alwaysApply: false
+---
+
+Follow [the ukaf-cli skill](../../skills/ukaf-cli/SKILL.md) when building or explaining reports. Use examples for tests and keep real exports out of Git. Check reconciliation before interpreting results. Read list price and billed cost separately and use testing plus deploy for lead time.
