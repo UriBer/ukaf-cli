@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ukaf — sample reports</title>
+  <style>
+    :root {
+      --bg: #070b16;
+      --card: #121933;
+      --text: #e8ecf8;
+      --muted: #9aa6c8;
+      --line: #2a355c;
+      --blue: #7c9cff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.55 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    }
+    main { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    h1 { font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.04em; margin: 0 0 .6rem; }
+    p { color: var(--muted); max-width: 70ch; }
+    a { color: var(--blue); }
+    nav { display: flex; flex-wrap: wrap; gap: .7rem 1.2rem; margin: 1.2rem 0 2.2rem; }
+    figure {
+      margin: 0 0 2.5rem;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      overflow: hidden;
+    }
+    figcaption { padding: .9rem 1.1rem; color: var(--muted); font-size: .95rem; }
+    img { display: block; width: 100%; height: auto; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ukaf sample reports</h1>
+    <p>
+      These screenshots are generated from the synthetic example in
+      <a href="https://github.com/UriBer/ukaf-cli">ukaf-cli</a>.
+      They are hosted here so the repository itself stays code-only.
+      The same kind of walkthrough can also live on
+      <a href="https://di2ops.com">di2ops.com</a>.
+    </p>
+    <nav>
+      <a href="https://github.com/UriBer/ukaf-cli">GitHub repo</a>
+      <a href="https://github.com/UriBer/ukaf-cli#quickstart">Quickstart</a>
+      <a href="after-en.png">English PNG</a>
+      <a href="after-he.png">Hebrew PNG</a>
+    </nav>
+    <figure>
+      <figcaption>English sample report — list and billed totals, stage waterfall, complexity tiers, priciest day, and ranked recommendations.</figcaption>
+      <img src="after-en.png" alt="ukaf report, English" width="1200" height="4172">
+    </figure>
+    <figure>
+      <figcaption>The same sample with Hebrew labels and a right-to-left layout.</figcaption>
+      <img src="after-he.png" alt="ukaf report, Hebrew RTL" width="1200" height="4172">
+    </figure>
+  </main>
+</body>
+</html>
