@@ -6,9 +6,21 @@
 [![CI](https://github.com/UriBer/ukaf-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/UriBer/ukaf-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-What the agents spent, and what actually shipped.
+A Cursor usage export tells you what the agents spent. It does not tell you what that spend actually shipped, or whether the parts add up.
 
-ukaf reads a Cursor usage CSV and the pull requests that went with it, then tells the month as one story. Every feature is five stages in a row. The stages add up to the feature. The features plus an explicit overhead bucket add up to the export. List price (the rate card, before the included pool) and billed cost (what the CSV charged) are both in the story, and a reconciliation check fails the run if a part does not meet the whole.
+ukaf-cli reads the export and the pull requests that went with it, then tells the month as one story.
+
+- Every feature is five stages in a row — planning, development, testing, deploy, and fixes. The stages add up to the feature. Features plus an explicit overhead bucket add up to the export.
+- List price (the rate card, before the included pool) and billed cost (what the CSV charged) are both in the story. A reconciliation check fails the run if a part does not meet the whole.
+- The report is HTML, JSON, and Markdown, and it opens offline. It includes cost by change-size tier, the priciest usage day, and ranked recommendations — each with an action, evidence from this window, and a monthly estimate in dollars or minutes.
+- An optional MCP server and agent skill let Cursor, Claude Code, or Codex build the same report.
+- English or Hebrew (right-to-left) labels. MIT licensed. Funding is for maintenance, not a paid tier.
+
+```bash
+pip install ukaf-cli
+```
+
+Then see **Install** and **Quickstart** below.
 
 There is no second clock. Lead time is testing plus deploy. Time to restore is the fixes stage. You will not see "launch → merge" sitting next to "PR open → merge".
 

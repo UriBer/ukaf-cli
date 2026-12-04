@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ukaf-cli"
 dynamic = ["version"]
-description = "Story-style cost and delivery dashboard for AI coding-agent usage"
+description = "See what AI coding agents spent and what actually shipped, from a Cursor usage export and your pull requests."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
