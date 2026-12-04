@@ -3,13 +3,47 @@
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from ukaf.money import usd_to_micro
 
 PACKAGE_PRICING = Path(__file__).resolve().parent / "data" / "cursor.toml"
+
+
+TOKEN_TYPES = ("input", "cache_write", "cache_read", "output")
+
+
+@dataclass(frozen=True)
+class LongContext:
+    threshold_tokens: int
+    threshold_basis: str
+    multipliers: dict[str, Decimal]
+
+    @classmethod
+    def parse(cls, raw: dict) -> LongContext:
+        threshold = raw.get("threshold_tokens")
+        basis = raw.get("threshold_basis", "prompt")
+        if type(threshold) is not int or threshold < 0:
+            raise ValueError("long_context threshold_tokens must be a nonnegative integer")
+        if basis not in ("prompt", "input"):
+            raise ValueError("long_context threshold_basis must be prompt or input")
+        try:
+            multipliers = {kind: _dec(raw.get(kind, 1)) for kind in TOKEN_TYPES}
+        except InvalidOperation as exc:
+            raise ValueError("long_context multipliers must be numbers") from exc
+        if any(not value.is_finite() or value < 1 for value in multipliers.values()):
+            raise ValueError("long_context multipliers must be finite and at least 1")
+        return cls(threshold, basis, multipliers)
+
+    @property
+    def assumption(self) -> str:
+        cache = "includes" if self.threshold_basis == "prompt" else "excludes"
+        return (
+            f"The {self.threshold_basis} threshold basis counts uncached input and cache write and {cache} cache read."
+        )
 
 
 @dataclass(frozen=True)
@@ -24,6 +58,14 @@ class Rates:
     non_fast: str | None
     priced_as: str
     note: str
+    long_context: LongContext | None = None
+    long_context_applied: bool = False
+
+    def token_cost(self, tokens: Mapping[str, int | Decimal], *, long_context: bool = False) -> Decimal:
+        rule = self.long_context if long_context and not self.long_context_applied else None
+        return sum(
+            count * getattr(self, kind) * (rule.multipliers[kind] if rule else 1) for kind, count in tokens.items()
+        ) / Decimal(1_000_000)
 
 
 @dataclass(frozen=True)
@@ -51,6 +93,8 @@ class PriceCard:
                     non_fast=str(non_fast) if non_fast else None,
                     priced_as=name,
                     note=str(raw.get("note") or ""),
+                    long_context=LongContext.parse(raw["long_context"]) if "long_context" in raw else None,
+                    long_context_applied=bool(raw.get("long_context_applied", False)),
                 )
             if name in seen:
                 break
@@ -109,6 +153,10 @@ class Priced:
     priced_as: str
     used_default: bool
     note: str
+    long_context_list_micro: int
+    non_fast_long_context_list_micro: int
+    long_context_status: str
+    long_context_assumption: str | None
 
 
 def price_tokens(
@@ -121,46 +169,51 @@ def price_tokens(
     output_tokens: int,
     max_mode: bool,
     team_token_rate: bool,
+    single_request: bool = False,
 ) -> Priced:
+    """Price known single requests directly and show a range for ambiguous aggregates."""
     rates = card.resolve(model)
-    listed = _tokens_usd(rates, cache_write, input_tokens, cache_read, output_tokens)
-    if rates.fast and rates.non_fast:
-        base = card.resolve(rates.non_fast)
-        counter = _tokens_usd(base, cache_write, input_tokens, cache_read, output_tokens)
-    else:
-        counter = listed
-    if max_mode:
-        listed *= Decimal("1.2")
-        counter *= Decimal("1.2")
+    rule = rates.long_context
+    status = "not_applicable"
+    if rates.long_context_applied:
+        status = "applied"
+    elif rule:
+        length = input_tokens + cache_write
+        if rule.threshold_basis == "prompt":
+            length += cache_read
+        status = "no"
+        if length > rule.threshold_tokens:
+            status = "yes" if single_request else "unknown"
+
+    tokens = dict(zip(TOKEN_TYPES, (input_tokens, cache_write, cache_read, output_tokens), strict=True))
+    base = card.resolve(rates.non_fast) if rates.fast and rates.non_fast else rates
+    max_multiplier = Decimal("1.2") if max_mode else Decimal(1)
+    extra = Decimal(0)
     if team_token_rate and card.eligible_for_token_rate(model, rates.priced_as):
-        volume = Decimal(cache_write + input_tokens + cache_read + output_tokens)
-        extra = volume * card.token_rate_per_mtok / Decimal(1_000_000)
-        listed += extra
-        counter += extra
+        extra = sum(tokens.values()) * card.token_rate_per_mtok / Decimal(1_000_000)
+
+    def price(row: Rates, *, long_context: bool) -> int:
+        return usd_to_micro(row.token_cost(tokens, long_context=long_context) * max_multiplier + extra)
+
+    applied = status in {"yes", "applied"}
+    listed = price(rates, long_context=applied)
+    non_fast = price(base, long_context=applied) if base is not rates else listed
+    upper, non_fast_upper = listed, non_fast
+    if status == "unknown":
+        upper = price(rates, long_context=True)
+        non_fast_upper = price(base, long_context=True) if base is not rates else upper
     return Priced(
-        list_micro=usd_to_micro(listed),
-        non_fast_list_micro=usd_to_micro(counter),
+        list_micro=listed,
+        non_fast_list_micro=non_fast,
         fast=rates.fast,
         priced_as=rates.priced_as,
         used_default=rates.priced_as == "default",
         note=rates.note,
+        long_context_list_micro=upper,
+        non_fast_long_context_list_micro=non_fast_upper,
+        long_context_status=status,
+        long_context_assumption=rule.assumption if rule else None,
     )
-
-
-def _tokens_usd(
-    rates: Rates,
-    cache_write: int,
-    input_tokens: int,
-    cache_read: int,
-    output_tokens: int,
-) -> Decimal:
-    million = Decimal(1_000_000)
-    return (
-        Decimal(cache_write) * rates.cache_write
-        + Decimal(input_tokens) * rates.input
-        + Decimal(cache_read) * rates.cache_read
-        + Decimal(output_tokens) * rates.output
-    ) / million
 
 
 def _dec(value: object) -> Decimal:

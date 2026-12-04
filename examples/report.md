@@ -146,6 +146,8 @@ The tier is the higher of the two gates. Hand-written lines are additions plus d
 - The fixes stage is only time after acceptance (a revert, a restore, or a later commit). Rework before the first green CI stays inside testing.
 - DORA lead time equals the testing stage plus the deploy stage. It is not a separate overlapping window.
 - These model ids were missing from the pricing table and used the default rate: jev-1.14.0.
+- The prompt threshold basis counts uncached input and cache write and includes cache read.
+- Long-context list price range $40.702400–$67.059600 USD. Per-request input length is unknown for 7 usage rows. The upper bound prices all tokens in the affected usage at long-context rates.
 
 ---
 

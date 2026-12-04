@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from ukaf.delivery import Deployment, Pull, measure
-from ukaf.money import mul_div_half_even
+from ukaf.money import money, mul_div_half_even
 from ukaf.timeutil import delta_us
 from ukaf.usage import UsageEvent
 
@@ -132,6 +132,8 @@ class Story:
     max_mode_billed_micro: int
     default_priced_models: tuple[str, ...]
     assumptions: tuple[str, ...]
+    list_micro_long_context: int
+    long_context_unknown_events: int
     daily_spend: list[DailySpend] = field(default_factory=list)
 
 
@@ -221,13 +223,27 @@ def build_story(events: list[UsageEvent], pulls: list[Pull]) -> Story:
             + "."
         )
 
+    list_micro = sum(event.list_micro for event in events)
+    list_micro_long_context = sum(event.long_context_list_micro for event in events)
+    unknown = sum(event.long_context_status == "unknown" for event in events)
+    assumptions.extend(sorted({event.long_context_assumption for event in events if event.long_context_assumption}))
+    if list_micro_long_context != list_micro:
+        affected = "row" if unknown == 1 else "rows"
+        assumptions.append(
+            f"Long-context list price range {money(list_micro)}–{money(list_micro_long_context)} USD. "
+            f"Per-request input length is unknown for {unknown} usage {affected}. "
+            "The upper bound prices all tokens in the affected usage at long-context rates."
+        )
+
     return Story(
         features=features,
         overhead=overhead,
         models=sorted(models.values(), key=lambda item: (-item.list_micro, item.model)),
         events=len(events),
         tokens=sum(event.total_tokens for event in events),
-        list_micro=sum(event.list_micro for event in events),
+        list_micro=list_micro,
+        list_micro_long_context=list_micro_long_context,
+        long_context_unknown_events=unknown,
         billed_micro=sum(event.billed_micro for event in events),
         window_start=window_start,
         window_end=window_end,

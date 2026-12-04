@@ -12,7 +12,7 @@ from ukaf.check.model import Completed, Job, predict
 from ukaf.check.priors import load_priors, prior_parameters
 from ukaf.cli import main
 from ukaf.money import usd_to_micro
-from ukaf.pricing import load_pricing
+from ukaf.pricing import TOKEN_TYPES, load_pricing
 
 
 @pytest.fixture(autouse=True)
@@ -224,7 +224,13 @@ def test_fast_and_what_if(capsys):
     for quantile, cost in off["estimate"]["agent_cost_micro"].items():
         assert on["estimate"]["agent_cost_micro"][quantile] == pytest.approx(float(multiplier) * cost, abs=1)
     rows = off["what_if"]
-    assert len(rows) == 18
+    assert len(rows) == 20
+    long_rows = [row for row in rows if row["scenario"] == "long context"]
+    assert {(row["model"], row["effort"], row["fast"]) for row in long_rows} == {
+        ("grok-4.7", "medium", False),
+        ("grok-4.7", "medium", True),
+    }
+    rows = [row for row in rows if row["scenario"] == "listed"]
     assert {row["model"] for row in rows} == {"grok-4.7", "grok-4.6", "composer-2.5"}
     assert {row["effort"] for row in rows} == {"low", "medium", "high"}
     assert {row["fast"] for row in rows} == {False, True}
@@ -238,6 +244,77 @@ def test_fast_and_what_if(capsys):
         float(multiplier) * row_off["agent_cost_micro"]["p90"], abs=1
     )
     assert row_on["would_require_approval"] == on["approval_required"]
+
+
+def test_long_context_estimate_uses_same_tokens_and_baseline_gate(capsys):
+    args = ("--tier", "S", "--model", "grok-4.7")
+    _, baseline = check(capsys, *args)
+    costs = baseline["estimate"]["agent_cost_micro"]
+    rates = load_pricing().resolve("grok-4.7")
+    mix = {kind: Decimal(str(share)) for kind, share in load_priors()["token_mix"].items()}
+    standard_usd_per_million = sum(getattr(rates, kind) * share for kind, share in mix.items()) / sum(mix.values())
+    assert costs == {
+        quantile: usd_to_micro(standard_usd_per_million * count / 1_000_000)
+        for quantile, count in baseline["estimate"]["tokens"].items()
+    }
+
+    threshold = Decimal(costs["p75"]) * Decimal("1.5") / 1_000_000
+    for flags in (("--dry-run",), ("--what-if",)):
+        code, doc = check(capsys, *args, "--approval-threshold", threshold, *flags)
+        assert code == 0
+        assert doc["approval_required"] is False
+        assert doc["would_require_approval"] is False
+        assert doc["gate"]["agent_cost_micro"] == costs["p75"]
+        scenario = doc["long_context"]
+        assert scenario["threshold_tokens"] == 256_000
+        assert scenario["threshold_basis"] == "prompt"
+        assert scenario["priced_as"] == "grok-4.7"
+        assert scenario["multipliers"] == dict.fromkeys(TOKEN_TYPES, 2)
+        assert scenario["tokens"] == doc["estimate"]["tokens"]
+        assert scenario["would_require_approval"] is True
+        for quantile, cost in costs.items():
+            assert scenario["agent_cost_micro"][quantile] == pytest.approx(2 * cost, abs=1)
+            assert scenario["total_cost_micro"][quantile] == (
+                scenario["agent_cost_micro"][quantile] + doc["estimate"]["human_cost_micro"]
+            )
+        for row in [row for row in doc["what_if"] if row["scenario"] == "long context"]:
+            assert row["tokens_p50"] == scenario["tokens"]["p50"]
+            assert row["agent_cost_micro"]["p50"] == pytest.approx((3 if row["fast"] else 2) * costs["p50"], abs=2)
+
+    _, fast = check(capsys, *args, "--fast")
+    assert fast["long_context"]["agent_cost_micro"]["p75"] == pytest.approx(3 * costs["p75"], abs=2)
+    assert fast["long_context"]["multipliers"] == dict.fromkeys(TOKEN_TYPES, 1.5)
+
+
+def test_check_with_custom_long_context_card(capsys, tmp_path):
+    pricing = tmp_path / "pricing.toml"
+    pricing.write_text(
+        """
+[default]
+input = 1
+cache_read = 1
+output = 1
+
+[models.custom]
+input = 1
+cache_read = 1
+output = 1
+
+[models.custom.long_context]
+threshold_tokens = 100
+threshold_basis = "input"
+input = 3
+cache_write = 3
+cache_read = 3
+output = 3
+"""
+    )
+    code, doc = check(capsys, "--tier", "S", "--model", "custom", "--pricing", pricing, "--dry-run")
+    assert code == 0
+    scenario = doc["long_context"]
+    assert scenario["threshold_tokens"] == 100
+    assert scenario["threshold_basis"] == "input"
+    assert scenario["agent_cost_micro"]["p75"] == 3 * doc["estimate"]["agent_cost_micro"]["p75"]
 
 
 def test_variants_and_human_rate(capsys):

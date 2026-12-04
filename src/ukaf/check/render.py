@@ -36,13 +36,14 @@ def render_check(document):
         lines.extend(
             [
                 "",
-                f"{'Model':<24}{'Effort':<8}{'Fast':<6}{'Tokens p50':>14}{'Agent p50':>14}"
+                f"{'Model':<24}{'Effort':<8}{'Fast':<6}{'Pricing':<14}{'Tokens p50':>14}{'Agent p50':>14}"
                 f"{'Agent p90':>14}{'Hybrid p50':>14}{gate_column:>12}",
             ]
         )
     for row in document["what_if"]:
         lines.append(
-            f"{row['model']:<24}{row['effort']:<8}{'on' if row['fast'] else 'off':<6}{row['tokens_p50']:>14,}"
+            f"{row['model']:<24}{row['effort']:<8}{'on' if row['fast'] else 'off':<6}"
+            f"{row['scenario']:<14}{row['tokens_p50']:>14,}"
             f"{_dollars(row['agent_cost_micro']['p50']):>14}{_dollars(row['agent_cost_micro']['p90']):>14}"
             f"{_dollars(row['hybrid_total_p50_micro']):>14}{'yes' if row['would_require_approval'] else 'no':>12}"
         )

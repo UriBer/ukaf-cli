@@ -617,7 +617,22 @@ Monte Carlo: 20,000 דגימות, seed 7, כל עבודה = מחיר החציו�
 | D6 | **`ukaf calibrate`** לומד מעבודה שהושלמה ב־ledger (בפועל מול אומדן) ומעדכן פרמטרים ו־priors. | ה־ledger (סעיף 12.3) נכנס כבר ב־P1: `check --record` רושם אומדן; שורות עם `actual` מזינות את `calibrate`. |
 | D7 | **שלוש גרסאות לכל אומדן**: סוכן בלבד, אדם בלבד, היברידי (**בסיס**). | הפלט מכיל `variants.{agent_only,human_only,hybrid}`; השער והסיכום משתמשים בהיברידי. |
 
-**היקף ה־PR הראשון (P0+P1, לפי D1–D7):** `ukaf check` (אומדן + what-if + שער), `ukaf calibrate` (מ־ledger / קובץ עבודות שהושלמו), `check_estimate` ב־MCP, skill, priors בחבילה (מצרפיים בלבד, בלי שמות — עונה על שאלה (3) כברירת מחדל, ניתן לשינוי), בדיקות, וסעיף ב־README. **לא בהיקף:** הרחבת `Feature` בליבה (טוקנים לפי סוג, `agent_active_us`), חיוב מול מאגר התוכנית, Review API, הפעלה אוטומטית של סוכנים, מכפיל long-context (>256k), ופרסום ל־PyPI / MCP Registry.
+**היקף ה־PR הראשון (P0+P1, לפי D1–D7):** `ukaf check` (אומדן + what-if + שער), `ukaf calibrate` (מ־ledger / קובץ עבודות שהושלמו), `check_estimate` ב־MCP, skill, priors בחבילה (מצרפיים בלבד, בלי שמות — עונה על שאלה (3) כברירת מחדל, ניתן לשינוי), בדיקות, וסעיף ב־README. **לא בהיקף:** הרחבת `Feature` בליבה (טוקנים לפי סוג, `agent_active_us`), חיוב מול מאגר התוכנית, Review API, הפעלה אוטומטית של סוכנים, ופרסום ל־PyPI / MCP Registry. מכפיל long-context (Cursor, >256k) נכלל בקומיט המשך ב־PR #6.
+
+
+**החלטות נוספות (אורי, 4.12.2026, אחרי PR #6):**
+- **בסיס השער נשאר עלות הסוכן בלבד** (hybrid agent cost ב־`gate_quantile`, ברירת מחדל p75) מול הסף. שעות אדם לא נכנסות לשער, כי ב־$50/ש' הן לבדן עוברות את $30 כמעט בכל עבודה. זה ההתנהגות הקיימת, ואושרה במפורש.
+- **מכפיל long-context נכנס ל־PR #6** (קומיט המשך, בלי force-push): לפי תיעוד Cursor, ב־Grok 4.7 כש־**input ארוך מ־256k טוקנים** הבקשה כולה מתומחרת ב־2× מהמחירון הרגיל, וב־Fast ב־3× מהמחירון הרגיל (לא 2× מ־Fast), עד חלון 500k. ה־API של Grok (xAI) משתמש בסף 200k — ukaf מתמחר שימוש Cursor לפי כלל Cursor. הכלל מוגדר בכרטיס המחירים (לא מקודד לכל מודל). בשורות CSV מצרפיות, גודל ההקשר לכל בקשה אינו ידוע: אם סכום ה־prompt בשורה ≤ הסף, long-context לא חל; אם הוא מעל הסף מוצג טווח (מחירון רגיל עד מחירון long-context) ודגל `unknown`.
+- מספרי העלות המצרפיים ב־`docs/check-design.md` נשארים; אין להסיר אותם.
 
 **שינוי היקף (אורי, 4.12.2026): ללא caching.** אין פיצ'ר או וריאנט של יחס cache, אין מדידת cache hit-rate, ואין קשר ל־POC של Langfuse/LiteLLM. מיקס הטוקנים (כולל cache read) נשאר רק כקבוע תמחור ב־priors, לא כקלט או כ־what-if. ההתמקדות: dry-run יציב ובדוק של `ukaf check` (אומדן + what-if, Fast כמכפיל חיוב, שער אישור).
 
+
+
+### Long-context pricing and approval (English addendum, 2026-12-04)
+
+Cursor prices the entire Grok 4.7 request at 2× standard when input exceeds 256,000 tokens, up to a 500k context window. Fast is 3× standard (1.5× Fast). The rates cover input, cache reads, and output. The published 500k SKUs already use those prices. The xAI Grok API bills the entire request at 2× once the prompt reaches 200,000 tokens. The bundled rate card uses the Cursor threshold. [Cursor Grok 4.7](https://cursor.com/docs/models/grok-4-7) · [Cursor models and pricing](https://cursor.com/docs/models-and-pricing) · [xAI API pricing](https://docs.grok.com/developers/pricing)
+
+Cursor leaves the threshold treatment of cache reads unspecified. The rate card defaults to `prompt`, which counts uncached input, cache writes, and cache reads. A custom model rule can use `input` to count uncached input and cache writes only. Aggregated CSV rows above the threshold carry `unknown` status. Their listed prices feed reconciliation, and the report upper bound prices all tokens on those rows at long-context rates.
+
+Uri confirmed on 2026-12-04 that the approval gate compares only the baseline hybrid agent cost at `gate_quantile` against the threshold (default p75 and $30). Human cost is excluded. The what-if scenario reprices the same estimated tokens at long-context rates and shows the hypothetical threshold result.

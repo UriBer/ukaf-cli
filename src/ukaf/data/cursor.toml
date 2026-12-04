@@ -1,5 +1,5 @@
 # List prices for ukaf, USD per million tokens.
-# Source: https://cursor.com/docs/models-and-pricing (captured 2026-12-03).
+# Source: https://cursor.com/docs/models-and-pricing (captured 2026-12-04).
 # A dash for cache write in those docs means there is no separate cache-write fee.
 # Those tokens are billed at the input rate. Fast variants are their own rows at the
 # published fast rates (about 2x standard for Grok 4.7), not an extra multiplier on top.
@@ -26,6 +26,18 @@ output = 6.0
 fast = false
 note = "Grok 4.7 standard."
 
+# Cursor uses a strict >256k input threshold for the whole request, up to 500k.
+# https://cursor.com/docs/models/grok-4-7 and https://cursor.com/docs/models-and-pricing
+# Assume cache-read tokens count toward prompt length. Use "input" to exclude them.
+# The Grok API instead starts at 200k: https://docs.grok.com/developers/pricing
+[models."grok-4.7".long_context]
+threshold_tokens = 256000
+threshold_basis = "prompt"
+input = 2.0
+cache_write = 2.0
+cache_read = 2.0
+output = 2.0
+
 [models."grok-4.7-fast"]
 input = 4.0
 cache_write = 4.0
@@ -34,6 +46,31 @@ output = 12.0
 fast = true
 non_fast = "grok-4.7"
 note = "Grok 4.7 Fast, published 2x rates."
+
+# Fast list rates are 2x standard, so 1.5x Fast equals 3x standard.
+[models."grok-4.7-fast".long_context]
+threshold_tokens = 256000
+threshold_basis = "prompt"
+input = 1.5
+cache_write = 1.5
+cache_read = 1.5
+output = 1.5
+
+[models."grok-4.7-500k"]
+input = 4.0
+cache_write = 4.0
+cache_read = 1.0
+output = 12.0
+long_context_applied = true
+
+[models."grok-4.7-500k-fast"]
+input = 6.0
+cache_write = 6.0
+cache_read = 1.5
+output = 18.0
+fast = true
+non_fast = "grok-4.7-500k"
+long_context_applied = true
 
 [models."grok-4.6"]
 input = 2.0
@@ -130,6 +167,7 @@ grok-bot-default = "grok-4.7"
 grok-bot-cua = "grok-4.7"
 grok-bot-automation = "grok-4.7"
 grok-bot-knowledge-work = "grok-4.7"
+"grok-4.7-fast-500k" = "grok-4.7-500k-fast"
 "grok-4.7-high-fast" = "grok-4.7-fast"
 "grok-4.7-medium-fast" = "grok-4.7-fast"
 "grok-4.7-low-fast" = "grok-4.7-fast"

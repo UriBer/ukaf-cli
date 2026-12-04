@@ -42,6 +42,7 @@ def add_commands(sub):
     check.add_argument(
         "--fast", action=argparse.BooleanOptionalAction, help="enable or disable Fast pricing (default off)"
     )
+    check.add_argument("--pricing", type=Path, help="use a custom pricing TOML file")
     check.add_argument("--job", type=Path, help="read job inputs from a JSON or TOML file")
     check.add_argument("--id", help="job ID (generated when recording if omitted)")
     check.add_argument("--human-rate", help="human hourly rate in USD (UKAF_HUMAN_RATE_USD, default 50)")
@@ -96,8 +97,15 @@ def run_check(args):
     if args.record and job.get("id") is None:
         job["id"] = uuid4().hex
     if args.record:
-        _distinct_paths(settings.ledger, settings.config, settings.calibration, args.job)
-    document = estimate(job, settings, dry_run=args.dry_run, what_if=args.what_if, what_if_models=args.what_if_model)
+        _distinct_paths(settings.ledger, settings.config, settings.calibration, args.job, args.pricing)
+    document = estimate(
+        job,
+        settings,
+        dry_run=args.dry_run,
+        what_if=args.what_if,
+        what_if_models=args.what_if_model,
+        pricing=args.pricing,
+    )
     document["approved"] = args.approved
     prompt = (
         document["approval_required"]

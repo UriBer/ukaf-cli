@@ -118,7 +118,7 @@ ukaf calibrate --jobs completed.jsonl --json
 
 Job files contain a top-level JSON object or TOML fields named `tier`, `files`, `sloc`, `repo`, `model`, `effort`, `fast`, and `id`. Only `tier` is required, and CLI flags override the file.
 
-The gate compares the hybrid agent list cost at p75 with a $30 threshold by default. The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
+The gate uses the baseline hybrid **agent** list cost only, excluding human hours (decided 2026-12-04). It compares that cost at `gate_quantile` (p75 by default) with the approval threshold ($30 by default). The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
 
 Dry-run always skips the approval prompt. It exits 0 on success or 2 for invalid input, including combinations with `--approved` or `--record`. JSON reports `"mode": "dry-run"`, `"approval_required": false`, and the threshold result in `would_require_approval`. Each what-if row reports `would_require_approval` as an informational threshold result in both modes.
 
@@ -129,6 +129,16 @@ The local ledger and calibration default to `~/.config/ukaf/ledger.jsonl` and `~
 Measured human hours update each tier’s hybrid estimate by shrinking the median log hours toward the bundled prior using the same shrinkage parameter. Agent-only and human-only estimates use the bundled hours. With at least two measured jobs, the fit report includes `human_hours_priors_only_error` and `human_hours_calibrated_error` as leave-one-out median absolute log errors. Measured hours below 0.000001 are floored at that value for the logarithm.
 
 See the [functional design](docs/check-design.md) and the [pre-job agent skill](skills/ukaf-check).
+
+### Long-context pricing
+
+Cursor applies long-context pricing to the whole Grok 4.7 request when input exceeds 256,000 tokens, up to a 500k context window. Input, cache reads, and output cost 2× standard rates, or 3× standard with Fast (1.5× the Fast rates). The published 500k SKUs already carry those rates. The xAI Grok API starts long-context billing at 200,000 prompt tokens, inclusive, and charges 2× for the whole request. The bundled rate card follows Cursor. [Cursor Grok 4.7](https://cursor.com/docs/models/grok-4-7) · [Cursor models and pricing](https://cursor.com/docs/models-and-pricing) · [xAI API pricing](https://docs.grok.com/developers/pricing)
+
+Cursor leaves the treatment of cache reads for the threshold unspecified. ukaf assumes that prompt length includes uncached input, cache writes, and cache reads. A custom `--pricing` TOML file for `check` or `report` can set `[models."<id>".long_context]` with `threshold_tokens`, `threshold_basis`, and the `input`, `cache_write`, `cache_read`, and `output` multipliers. Use `threshold_basis = "input"` to count uncached input and cache writes only.
+
+The check baseline assumes requests stay within the selected model's standard threshold. What-if shows a **long context** scenario for the selected model and effort at each available speed with a rule. Its costs use the same token estimates and human hours. The JSON `long_context` object includes the scenario's informational approval result.
+
+Aggregated usage rows above the threshold have `unknown` long-context status when per-request input lengths are unavailable. Reports keep those rows at their listed prices in the headline total and show a range up to the cost of pricing all tokens in those rows at long-context rates. Rows at or below the threshold use their listed prices at both ends of the range.
 
 ## MCP server
 
