@@ -1,6 +1,6 @@
 # Working on ukaf-cli
 
-Use the [ukaf-cli skill](skills/ukaf-cli/SKILL.md) for Cursor usage exports, cost per feature, DORA, and lead-time reports.
+Use the [ukaf-cli skill](skills/ukaf-cli/SKILL.md) for Cursor usage exports, cost per feature, DORA, and lead-time reports. Use the [ukaf-check skill](skills/ukaf-check/SKILL.md) for pre-job estimates, approval, and calibration.
 
 ```sh
 . .venv/bin/activate

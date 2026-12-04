@@ -1,0 +1,374 @@
+"""Exercise the offline check, approval gate, and calibration workflow."""
+
+import json
+import random
+import re
+import sys
+from decimal import Decimal
+
+import pytest
+
+from ukaf.check.model import Completed, Job, predict
+from ukaf.check.priors import load_priors, prior_parameters
+from ukaf.cli import main
+from ukaf.money import usd_to_micro
+from ukaf.pricing import load_pricing
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for key in ("UKAF_CONFIG", "UKAF_APPROVAL_THRESHOLD_USD", "UKAF_HUMAN_RATE_USD", "UKAF_CALIBRATION", "UKAF_LEDGER"):
+        monkeypatch.delenv(key, raising=False)
+
+
+def check(capsys, *args):
+    code = main(["check", "--json", *map(str, args)])
+    output = capsys.readouterr()
+    assert not output.err
+    return code, json.loads(output.out)
+
+
+def test_setting_precedence(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "settings.toml"
+    config.write_text("[check]\napproval_threshold_usd = 40\nhuman_rate_usd_per_hour = 60\ngate_quantile = 'p90'\n")
+    _, default = check(capsys, "--tier", "S")
+    _, configured = check(capsys, "--tier", "S", "--config", config)
+    monkeypatch.setenv("UKAF_CONFIG", str(config))
+    monkeypatch.setenv("UKAF_APPROVAL_THRESHOLD_USD", "45")
+    monkeypatch.setenv("UKAF_HUMAN_RATE_USD", "65")
+    _, environment = check(capsys, "--tier", "S")
+    _, explicit = check(capsys, "--tier", "S", "--human-rate", 70, "--approval-threshold", 55)
+    for document, threshold, rate, source in (
+        (default, 30, 50, "default"),
+        (configured, 40, 60, "config"),
+        (environment, 45, 65, "env"),
+        (explicit, 55, 70, "flag"),
+    ):
+        settings = document["settings"]
+        assert settings["approval_threshold_micro"] == threshold * 1_000_000
+        assert settings["human_rate_micro_per_hour"] == rate * 1_000_000
+        assert settings["sources"]["approval_threshold_usd"] == source
+        assert settings["sources"]["human_rate_usd_per_hour"] == source
+    assert default["gate"]["quantile"] == "p75"
+    assert configured["gate"]["quantile"] == "p90"
+
+
+def test_config_discovery_and_path_precedence(tmp_path, monkeypatch, capsys):
+    user_config = tmp_path / ".config/ukaf/config.toml"
+    user_config.parent.mkdir(parents=True)
+    user_config.write_text("[check]\nhuman_rate_usd_per_hour = 72\n")
+    assert check(capsys, "--tier", "S")[1]["settings"]["config"] == str(user_config)
+    (tmp_path / "ukaf.toml").write_text("[check]\nledger = 'local.jsonl'\ncalibration = 'local.json'\n")
+    settings = check(capsys, "--tier", "S")[1]["settings"]
+    assert settings["config"] == "ukaf.toml"
+    assert settings["ledger"] == "local.jsonl"
+    assert settings["calibration"] == "local.json"
+    monkeypatch.setenv("UKAF_LEDGER", "environment.jsonl")
+    monkeypatch.setenv("UKAF_CALIBRATION", "environment.json")
+    settings = check(capsys, "--tier", "S", "--calibration", "explicit.json")[1]["settings"]
+    assert settings["ledger"] == "environment.jsonl"
+    assert settings["calibration"] == "explicit.json"
+    assert settings["sources"]["ledger"] == "env"
+    assert settings["sources"]["calibration"] == "flag"
+
+
+def test_non_interactive_gate(monkeypatch, capsys):
+    def fail_if_prompted(_):
+        pytest.fail("unexpected approval prompt")
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", fail_if_prompted)
+    args = ("--tier", "S", "--approval-threshold", "0")
+    code, doc = check(capsys, *args, "--non-interactive")
+    assert code == 3 and doc["approval_required"] and not doc["approved"]
+    assert doc["mode"] == "run" and doc["would_require_approval"] is True
+    assert check(capsys, *args)[0] == 3
+    assert main(["check", *args, "--non-interactive"]) == 3
+    assert "Approval required" in capsys.readouterr().out
+    code, approved = check(capsys, *args, "--approved")
+    assert code == 0 and approved["approval_required"] and approved["approved"]
+
+    equal = Decimal(doc["gate"]["agent_cost_micro"]) / 1_000_000
+    code, below = check(capsys, "--tier", "S", "--approval-threshold", equal)
+    assert code == 0 and not below["approval_required"]
+    assert below["estimate"]["total_cost_micro"]["p75"] > below["gate"]["agent_cost_micro"]
+
+
+@pytest.mark.parametrize(("threshold", "would_require"), [("0", True), ("100000", False)])
+def test_dry_run_json(capsys, threshold, would_require):
+    code, document = check(capsys, "--tier", "S", "--dry-run", "--approval-threshold", threshold)
+    assert code == 0
+    assert document["mode"] == "dry-run"
+    assert document["approval_required"] is False
+    assert document["would_require_approval"] is would_require
+    rows = {
+        row["fast"]: row
+        for row in document["what_if"]
+        if row["model"] == document["job"]["model"] and row["effort"] == document["job"]["effort"]
+    }
+    assert set(rows) == {False, True}
+    assert rows[False]["tokens_p50"] == rows[True]["tokens_p50"]
+    assert rows[False]["would_require_approval"] is would_require
+    assert all("approval_required" not in row for row in document["what_if"])
+    assert re.fullmatch(r"\$\d+\.\d{6}", document["gate"]["agent_cost_usd"])
+
+
+@pytest.mark.parametrize(("threshold", "decision"), [("0", "would require"), ("100000", "would not require")])
+def test_dry_run_never_prompts(monkeypatch, capsys, threshold, decision):
+    def fail_if_prompted(_):
+        pytest.fail("unexpected approval prompt")
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", fail_if_prompted)
+    assert main(["check", "--tier", "S", "--dry-run", "--approval-threshold", threshold]) == 0
+    output = capsys.readouterr().out
+    assert f"Dry run: a real run {decision} approval (hybrid agent p75 $" in output
+    amounts = re.findall(r"\$\d+\.\d+", output)
+    assert amounts and all(re.fullmatch(r"\$\d+\.\d{2}", amount) for amount in amounts)
+
+
+@pytest.mark.parametrize("flag", ["--approved", "--record"])
+def test_dry_run_rejects_approval_and_recording(capsys, flag):
+    assert main(["check", "--tier", "S", "--dry-run", flag]) == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert output.err.startswith("ukaf: --dry-run cannot be combined")
+    assert flag in output.err
+
+
+@pytest.mark.parametrize(("answer", "code"), [("y", 0), ("n", 3), ("", 3)])
+def test_interactive_gate(monkeypatch, capsys, answer, code):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    prompts = []
+
+    def respond(prompt):
+        prompts.append(prompt)
+        return answer
+
+    monkeypatch.setattr("builtins.input", respond)
+    assert main(["check", "--tier", "S", "--approval-threshold", "0"]) == code
+    assert prompts == ["Approve? [y/N] "]
+    assert ("Approved." if not code else "Approval not granted.") in capsys.readouterr().out
+
+
+def test_job_files_and_flag_overrides(tmp_path, capsys):
+    for suffix, contents in (
+        ("json", '{"tier":"L","files":5,"fast":true,"effort":"high","id":"example"}'),
+        ("toml", 'tier = "L"\nfiles = 5\nfast = true\neffort = "high"\nid = "example"\n'),
+    ):
+        spec = tmp_path / f"job.{suffix}"
+        spec.write_text(contents)
+        _, doc = check(capsys, "--job", spec, "--tier", "M", "--files", 0, "--no-fast", "--id", "override")
+        assert doc["job"] == {
+            "tier": "M",
+            "files": 0,
+            "sloc": None,
+            "repo": None,
+            "model": "grok-4.7",
+            "effort": "high",
+            "fast": False,
+            "id": "override",
+        }
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [],
+        ["--tier", "Z"],
+        ["--tier", "S", "--files", "-1"],
+        ["--tier", "S", "--human-rate", "NaN"],
+        ["--tier", "S", "--approval-threshold", "-1"],
+        ["--tier", "S", "--fast", "--model", "gemini-2.5-flash"],
+    ],
+)
+def test_invalid_check_inputs(capsys, args):
+    assert main(["check", *args]) == 2
+    error = capsys.readouterr()
+    assert not error.out
+    assert "ukaf:" in error.err
+
+
+@pytest.mark.parametrize(
+    ("tier", "median"), [("S", 13_100_000), ("M", 18_300_000), ("L", 23_900_000), ("XL", 23_700_000)]
+)
+def test_cold_start_priors(capsys, tier, median):
+    _, doc = check(capsys, "--tier", tier)
+    estimate = doc["estimate"]
+    assert doc["check_schema"] == 1
+    assert estimate["confidence"] == "none"
+    assert estimate["basis"] == "priors"
+    assert estimate["n_eff"] == 0
+    assert estimate["tokens"] == {
+        name: round(median * ratio) for name, ratio in (("p10", 0.38), ("p50", 1), ("p75", 1.55), ("p90", 2.73))
+    }
+    assert list(estimate["tokens"].values()) == sorted(estimate["tokens"].values())
+    assert list(estimate["agent_cost_micro"].values()) == sorted(estimate["agent_cost_micro"].values())
+    rates = load_pricing().resolve("grok-4.7")
+    numerator = Decimal(".961") * rates.cache_read + Decimal(".034") * rates.input + Decimal(".004") * rates.output
+    assert estimate["agent_cost_micro"]["p50"] == usd_to_micro(median * numerator / Decimal(".999") / 1_000_000)
+
+
+def test_fast_and_what_if(capsys):
+    _, off = check(capsys, "--tier", "M", "--what-if", "--what-if-model", "grok-4.6", "--what-if-model", "composer-2.5")
+    _, on = check(capsys, "--tier", "M", "--fast")
+    rates = load_pricing()
+    multiplier = rates.resolve("grok-4.7-fast").input / rates.resolve("grok-4.7").input
+    assert on["estimate"]["tokens"] == off["estimate"]["tokens"]
+    for quantile, cost in off["estimate"]["agent_cost_micro"].items():
+        assert on["estimate"]["agent_cost_micro"][quantile] == pytest.approx(float(multiplier) * cost, abs=1)
+    rows = off["what_if"]
+    assert len(rows) == 18
+    assert {row["model"] for row in rows} == {"grok-4.7", "grok-4.6", "composer-2.5"}
+    assert {row["effort"] for row in rows} == {"low", "medium", "high"}
+    assert {row["fast"] for row in rows} == {False, True}
+    assert all("cache" not in key for row in rows for key in row)
+    by_variant = {(row["model"], row["effort"], row["fast"]): row for row in rows}
+    row_off = by_variant["grok-4.7", "medium", False]
+    row_on = by_variant["grok-4.7", "medium", True]
+    assert row_off["tokens_p50"] == row_on["tokens_p50"]
+    assert row_on["agent_cost_micro"]["p50"] == on["estimate"]["agent_cost_micro"]["p50"]
+    assert row_on["agent_cost_micro"]["p90"] == pytest.approx(
+        float(multiplier) * row_off["agent_cost_micro"]["p90"], abs=1
+    )
+    assert row_on["would_require_approval"] == on["approval_required"]
+
+
+def test_variants_and_human_rate(capsys):
+    _, doc = check(capsys, "--tier", "S")
+    _, double = check(capsys, "--tier", "S", "--human-rate", "100")
+    assert set(doc["variants"]) == {"agent_only", "human_only", "hybrid"}
+    assert doc["baseline"] == "hybrid"
+    assert set(doc["variants"]["human_only"]["agent_cost_micro"].values()) == {0}
+    for name, variant in doc["variants"].items():
+        assert double["variants"][name]["human_cost_micro"] == 2 * variant["human_cost_micro"]
+    hybrid = doc["variants"]["hybrid"]
+    assert hybrid["total_cost_micro"] == doc["estimate"]["total_cost_micro"]
+    assert hybrid["agent_cost_micro"]["p75"] == doc["gate"]["agent_cost_micro"]
+
+
+def test_similarity_and_shrinkage():
+    prior = prior_parameters(load_priors())
+    job = Job("S", files=2, sloc=30, repo="example")
+    similar = Completed(job, 40_000_000)
+    distant = Completed(Job("XL", files=80, sloc=4000, repo="other", model="grok-4.6", effort="high"), similar.tokens)
+    near = predict(job, [similar], prior)
+    far = predict(job, [distant], prior)
+    more = predict(job, [similar] * 6, prior)
+    assert near["tokens"]["p50"] > far["tokens"]["p50"] > prior.tokens_p50["S"]
+    assert more["shrinkage_weight"] > near["shrinkage_weight"] > far["shrinkage_weight"]
+    assert more["confidence"] == "medium"
+    assert predict(job, [similar] * 15, prior)["confidence"] == "high"
+
+
+def test_zero_history_prediction_uses_original_priors():
+    prior = prior_parameters(load_priors())
+    assert predict(Job("S"), [], prior) == {
+        "tokens": {"p10": 4_978_000, "p50": 13_100_000, "p75": 20_305_000, "p90": 35_763_000},
+        "basis": "priors",
+        "confidence": "none",
+        "n_eff": 0,
+        "shrinkage_weight": 0,
+    }
+
+
+def test_history_transfers_relative_overruns_across_tiers():
+    prior = prior_parameters(load_priors())
+    large = Job("L")
+    history = [Completed(large, 2 * prior.tokens_p50["L"])] * 8
+    small_ratio = predict(Job("S"), history, prior)["tokens"]["p50"] / prior.tokens_p50["S"]
+    large_ratio = predict(large, history, prior)["tokens"]["p50"] / prior.tokens_p50["L"]
+    assert 1 < small_ratio < large_ratio < 2
+    on_prior = [Completed(large, prior.tokens_p50["L"])]
+    assert predict(Job("S"), on_prior, prior)["tokens"]["p50"] == prior.tokens_p50["S"]
+
+
+def test_prediction_without_history_uses_bundled_priors():
+    prior = prior_parameters(load_priors())
+    assert predict(Job("S", effort="high"), [], prior) == {
+        "tokens": {"p10": 6_222_500, "p50": 16_375_000, "p75": 25_381_250, "p90": 44_703_750},
+        "basis": "priors",
+        "confidence": "none",
+        "n_eff": 0,
+        "shrinkage_weight": 0,
+    }
+
+
+def test_calibrate_reduces_loo_error(tmp_path, capsys):
+    rng = random.Random(242)
+    jobs = tmp_path / "completed.jsonl"
+    calibration = tmp_path / "calibration.json"
+    medians = {"S": 35_000_000, "M": 45_000_000, "L": 60_000_000, "XL": 75_000_000}
+    rows = [
+        {
+            "tier": tier,
+            "files": i + 10,
+            "repo": "synthetic",
+            "actual": {"tokens": round(middle * rng.uniform(0.9, 1.1)), "human_hours": 6 if tier == "L" else None},
+        }
+        for tier, middle in medians.items()
+        for i in range(8)
+    ]
+    jobs.write_text("\n".join(map(json.dumps, rows)))
+    assert main(["calibrate", "--jobs", str(jobs), "--calibration", str(calibration), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)["fit_report"]
+    assert report["jobs"] == len(rows)
+    assert report["calibrated_error"] < report["priors_only_error"]
+    state = json.loads(calibration.read_text())
+    assert report["human_hours_calibrated_error"] < report["human_hours_priors_only_error"]
+    assert state["version"] == 1
+    assert len(state["history"]) == len(rows)
+    assert state["parameters"]["tokens_p50"]["L"] > 23_900_000
+    _, doc = check(capsys, "--tier", "L", "--repo", "synthetic", "--calibration", calibration)
+    assert doc["estimate"]["basis"] == "history"
+    hours = doc["estimate"]["human_hours"]
+    assert hours == state["parameters"]["hybrid_human_hours"]["L"]
+    weight = 8 / (8 + report["shrinkage_k"])
+    assert hours == pytest.approx(3.25 * (6 / 3.25) ** weight)
+    assert doc["variants"]["agent_only"]["human_hours"] == 0.25
+    assert doc["variants"]["human_only"]["human_hours"] == 8.0
+    assert doc["estimate"]["human_cost_micro"] == usd_to_micro(Decimal(str(hours)) * 50)
+    assert abs(doc["estimate"]["tokens"]["p50"] - medians["L"]) < medians["L"] - 23_900_000
+
+    del state["parameters"]["hybrid_human_hours"]
+    calibration.write_text(json.dumps(state))
+    _, legacy = check(capsys, "--tier", "L", "--repo", "synthetic", "--calibration", calibration)
+    assert legacy["estimate"]["human_hours"] == 3.25
+    assert legacy["estimate"]["tokens"] == doc["estimate"]["tokens"]
+
+
+def test_record_and_add_actual(tmp_path, capsys):
+    ledger = tmp_path / "ledger.jsonl"
+    calibration = tmp_path / "cal.json"
+    record = ("--record", "--ledger", ledger, "--approval-threshold", "0")
+    assert check(capsys, "--tier", "S", "--id", "one", *record)[0] == 3
+    assert check(capsys, "--tier", "M", "--id", "two", *record, "--approved")[0] == 0
+    rows = [json.loads(row) for row in ledger.read_text().splitlines()]
+    assert [row["job"]["id"] for row in rows] == ["one", "two"]
+    assert rows[0]["created_at"].endswith("+00:00")
+    assert not rows[0]["approved"] and rows[1]["approved"]
+    args = ["calibrate", "--ledger", str(ledger), "--calibration", str(calibration)]
+    for tokens in ("40000000", "42000000"):
+        assert main([*args, "--add-actual", "two", "--tokens", tokens, "--human-hours", "2.5"]) == 0
+    state = json.loads(calibration.read_text())
+    assert len(state["history"]) == 1
+    item = state["history"][0]
+    assert item["job"]["tier"] == "M"
+    assert item["actual"] == {"tokens": 42_000_000, "agent_cost_usd": None, "human_hours": 2.5}
+    assert len(ledger.read_text().splitlines()) == 4
+
+
+def test_dry_run_is_reproducible_and_offline(tmp_path, monkeypatch, capsys):
+    def forbidden_socket(*args, **kwargs):
+        pytest.fail("dry run opened a socket")
+
+    monkeypatch.setattr("socket.socket", forbidden_socket)
+    args = ("--tier", "L", "--model", "grok-4.7-high-fast", "--what-if", "--no-fast")
+    assert check(capsys, *args) == check(capsys, *args)
+    assert list(tmp_path.iterdir()) == []

@@ -12,6 +12,23 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 INPUTS = {"usage_csv": str(EXAMPLES / "usage.csv"), "github_fixture": str(EXAMPLES / "github.json")}
 
 
+def _run_client_test(test):
+    async def run():
+        task = asyncio.create_task(test())
+        try:
+            async with asyncio.timeout(10):
+                while not task.done():
+                    # Keep the loop waking up in sandboxes that suppress its
+                    # socket-based notifications from the SDK's worker threads.
+                    await asyncio.wait({task}, timeout=0.02)
+                return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+
+    asyncio.run(run())
+
+
 def test_tools_match_report(tmp_path):
     result = build_report(**INPUTS, out_dir=str(tmp_path))
     assert result["paths"] == {suffix: str(tmp_path / f"report.{suffix}") for suffix in ("html", "json", "md")}
@@ -50,6 +67,7 @@ def test_mcp_client_session(tmp_path):
                 "cost_per_feature",
                 "recommendations",
                 "dora_summary",
+                "check_estimate",
             }
             for name in ("cost_per_feature", "recommendations", "dora_summary"):
                 result = await client.call_tool(name, INPUTS)
@@ -62,7 +80,7 @@ def test_mcp_client_session(tmp_path):
             assert missing.is_error
             assert "missing.csv" in missing.content[0].text
 
-    asyncio.run(check())
+    _run_client_test(check)
 
 
 def test_mcp_cli_without_extra(monkeypatch, capsys):
@@ -80,3 +98,46 @@ def test_mcp_cli_without_extra(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert 'pip install "ukaf-cli[mcp]"' in captured.err
+
+
+def test_mcp_check_estimate(tmp_path, monkeypatch, capsys):
+    from ukaf.cli import main
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for key in ("UKAF_CONFIG", "UKAF_APPROVAL_THRESHOLD_USD", "UKAF_HUMAN_RATE_USD", "UKAF_CALIBRATION", "UKAF_LEDGER"):
+        monkeypatch.delenv(key, raising=False)
+
+    def forbidden_prompt(*args):
+        raise AssertionError("MCP must never prompt")
+
+    monkeypatch.setattr("builtins.input", forbidden_prompt)
+    assert main(["check", "--tier", "XL", "--approval-threshold", "1", "--json", "--what-if"]) == 3
+    expected = json.loads(capsys.readouterr().out)
+    assert main(["check", "--tier", "XL", "--approval-threshold", "1", "--json", "--dry-run"]) == 0
+    expected_dry_run = json.loads(capsys.readouterr().out)
+
+    async def check():
+        async with Client(server, read_timeout_seconds=2) as client:
+            result = await client.call_tool(
+                "check_estimate", {"tier": "XL", "approval_threshold_usd": "1", "what_if": True, "dry_run": False}
+            )
+            assert not result.is_error, result.content
+            assert result.structured_content["approval_required"]
+            assert not result.structured_content["approved"]
+            assert result.structured_content == expected
+            dry_run = await client.call_tool(
+                "check_estimate", {"tier": "XL", "approval_threshold_usd": "1", "dry_run": True}
+            )
+            assert not dry_run.is_error, dry_run.content
+            assert dry_run.structured_content == expected_dry_run
+            assert dry_run.structured_content["mode"] == "dry-run"
+            assert dry_run.structured_content["approval_required"] is False
+            assert dry_run.structured_content["would_require_approval"] is True
+            assert dry_run.structured_content["what_if"]
+            invalid = await client.call_tool("check_estimate", {"tier": "S", "files": -1})
+            assert invalid.is_error
+            assert "files must be an integer" in invalid.content[0].text
+
+    _run_client_test(check)

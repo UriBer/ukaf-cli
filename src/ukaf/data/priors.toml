@@ -1,0 +1,48 @@
+# Aggregate token observations from 28 attributed merged pull requests.
+[tokens_p50]
+S = 13_100_000
+M = 18_300_000
+L = 23_900_000
+XL = 23_700_000
+
+[ratios]
+p10 = 0.38
+p25 = 0.60
+p50 = 1.00
+p75 = 1.55
+p90 = 2.73
+
+# Relative weights normalized at pricing time.
+[token_mix]
+cache_read = 0.961
+input = 0.034
+output = 0.004
+
+# Uncalibrated planning assumptions.
+[effort]
+low = 0.8
+medium = 1.0
+high = 1.25
+
+[human_hours.S]
+agent_only = 0.10
+human_only = 2.0
+hybrid = 0.75
+
+[human_hours.M]
+agent_only = 0.15
+human_only = 4.0
+hybrid = 1.25
+
+[human_hours.L]
+agent_only = 0.25
+human_only = 8.0
+hybrid = 3.25
+
+[human_hours.XL]
+agent_only = 0.50
+human_only = 16.0
+hybrid = 5.0
+
+[model]
+shrinkage_k = 5

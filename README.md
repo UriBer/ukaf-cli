@@ -103,6 +103,33 @@ Cost by tier is a partition of feature spend. Overhead is a separate row. Those 
 
 Rules only. Each one names the action, the evidence from this window, and a monthly estimate in dollars or minutes. They are ranked by billed saving, then list-price saving, then minutes. Nothing in the report says "consider optimizing your workflow."
 
+## Pre-job check (dry-run)
+
+Compare agent-only, human-only, and hybrid costs before starting a coding job. The hybrid estimate is the baseline. Use `--dry-run` to explore models, effort levels, and Fast pricing with the included what-if table. Add `--what-if` to include the table in a real check. Repeat `--what-if-model` to choose the alternative models. Fast uses the bundled rate card's paired prices where available. An explicit `--fast` requires a published pair for the selected model. Both the CLI and the local MCP tool `check_estimate` compute the estimate offline.
+
+```bash
+ukaf check --dry-run --tier M --files 7 --sloc 180
+ukaf check --dry-run --job job.toml --json
+ukaf check --job job.toml --no-fast --json
+ukaf check --tier L --id feature-42 --record --json
+ukaf calibrate --add-actual feature-42 --tokens 24200000 --human-hours 1.5
+ukaf calibrate --jobs completed.jsonl --json
+```
+
+Job files contain a top-level JSON object or TOML fields named `tier`, `files`, `sloc`, `repo`, `model`, `effort`, `fast`, and `id`. Only `tier` is required, and CLI flags override the file.
+
+The gate compares the hybrid agent list cost at p75 with a $30 threshold by default. The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
+
+Dry-run always skips the approval prompt. It exits 0 on success or 2 for invalid input, including combinations with `--approved` or `--record`. JSON reports `"mode": "dry-run"`, `"approval_required": false`, and the threshold result in `would_require_approval`. Each what-if row reports `would_require_approval` as an informational threshold result in both modes.
+
+Before starting a job, run `ukaf check --json` with the chosen job inputs. A real check reports `"mode": "run"` and sets `would_require_approval` to the same value as `approval_required`. The CLI exits 0 when the job can proceed, 2 for invalid input, or 3 when approval is required and missing. Above the threshold, the CLI prompts on an interactive terminal. JSON and `--non-interactive` skip the prompt. If `approval_required` is true, ask the human before starting, and pass `--approved` only after explicit human approval.
+
+The local ledger and calibration default to `~/.config/ukaf/ledger.jsonl` and `~/.config/ukaf/calibration.json`. Override them with `--ledger` and `--calibration`, `UKAF_LEDGER` and `UKAF_CALIBRATION`, or the `ledger` and `calibration` config keys. Calibration with no input flags reads the ledger. To combine it with an external jobs file, select both with `--ledger` and `--jobs`. A completed JSONL line can look like `{"job":{"tier":"M","files":7},"actual":{"tokens":18200000}}`. Optional actuals are `agent_cost_usd` and `human_hours`. The last actual for a supplied job ID wins. Calibration uses leave-one-out token error to select shrinkage. Token predictions borrow relative overruns and underruns from similar jobs using each job’s tier and effort baseline.
+
+Measured human hours update each tier’s hybrid estimate by shrinking the median log hours toward the bundled prior using the same shrinkage parameter. Agent-only and human-only estimates use the bundled hours. With at least two measured jobs, the fit report includes `human_hours_priors_only_error` and `human_hours_calibrated_error` as leave-one-out median absolute log errors. Measured hours below 0.000001 are floored at that value for the logarithm.
+
+See the [functional design](docs/check-design.md) and the [pre-job agent skill](skills/ukaf-check).
+
 ## MCP server
 
 The stdio server uses the optional MCP extra. Run it with `uvx --from "ukaf-cli[mcp]" ukaf mcp` or install the extra with `pip install "ukaf-cli[mcp]"` and run `ukaf mcp`. Supply paths readable by the local server. Absolute paths work regardless of the client's working directory.
@@ -150,6 +177,7 @@ codex mcp add ukaf -- uvx --from "ukaf-cli[mcp]" ukaf mcp
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
+| `check_estimate` | `tier` plus optional job features, gate settings, `what_if`, and `dry_run` (default `false`) | Returns the same JSON estimate as the CLI and never prompts. Set `dry_run: true` for what-if comparisons and an informational threshold result. |
 | `build_report` | `usage_csv`, `out_dir`; optional `github_fixture`, `lang` (`en` or `he`), `pricing` | HTML, JSON, and Markdown paths, plus headline totals. Omitting the fixture puts usage in overhead. |
 | `cost_per_feature` | `usage_csv`, `github_fixture` | Per-feature list and billed costs, stage breakdown, and tier. |
 | `recommendations` | `usage_csv`, `github_fixture` | Ranked actions with evidence and estimated impact. |

@@ -1,0 +1,166 @@
+"""Build the shared CLI and MCP estimate document."""
+
+from dataclasses import asdict, replace
+from decimal import Decimal, DecimalException
+
+from ukaf.check.calibrate import load_calibration
+from ukaf.check.model import (
+    EFFORT_MISMATCH,
+    MODEL_MISMATCH,
+    REPO_MISMATCH,
+    SIZE_DISTANCE,
+    TIER_DISTANCE,
+    Job,
+    optional_text,
+    predict,
+)
+from ukaf.check.priors import ALTERNATIVE_MODELS, EFFORTS, OUTPUT_QUANTILES, load_priors, prior_parameters
+from ukaf.money import MICRO, money, usd_to_micro
+from ukaf.pricing import load_pricing
+
+
+def _pricing_model(card, model, fast):
+    if not fast:
+        return model
+    return next((name for name, row in card.models.items() if row.get("fast") and row.get("non_fast") == model), None)
+
+
+def _price(card, mix, job, tokens):
+    name = _pricing_model(card, job.model, job.fast)
+    if name is None:
+        raise ValueError(f"the rate card has no Fast pricing for {job.model}")
+    rates = card.resolve(name)
+    usd_per_million = sum(share * getattr(rates, kind) for kind, share in mix.items()) / sum(mix.values())
+    try:
+        costs = {quantile: usd_to_micro(Decimal(count) * usd_per_million / MICRO) for quantile, count in tokens.items()}
+    except DecimalException as exc:
+        raise ValueError("estimated cost exceeds supported precision") from exc
+    return costs, rates.priced_as
+
+
+def _variant(agent, hours, rate):
+    human = usd_to_micro(Decimal(str(hours)) * rate)
+    total = {name: cost + human for name, cost in agent.items()}
+    return {
+        "human_hours": hours,
+        "human_cost_micro": human,
+        "human_cost_usd": money(human),
+        "agent_cost_micro": agent,
+        "agent_cost_usd": {name: money(cost) for name, cost in agent.items()},
+        "total_cost_micro": total,
+        "total_cost_usd": {name: money(cost) for name, cost in total.items()},
+    }
+
+
+def estimate(values, settings, *, dry_run=False, what_if=False, what_if_models=None):
+    card = load_pricing()
+    job = Job.parse(values, card)
+    priors = load_priors()
+    history, parameters = load_calibration(settings.calibration, card, prior_parameters(priors))
+    mix = {key: Decimal(str(value)) for key, value in priors["token_mix"].items()}
+    hours = priors["human_hours"][job.tier]
+    rate_micro = usd_to_micro(settings.human_rate_usd_per_hour)
+    threshold_micro = usd_to_micro(settings.approval_threshold_usd)
+    rate = Decimal(rate_micro) / MICRO
+    quantile = settings.gate_quantile
+
+    prediction = predict(job, history, parameters)
+    costs, priced_as = _price(card, mix, job, prediction["tokens"])
+    variants = {
+        "agent_only": _variant(costs, hours["agent_only"], rate),
+        "human_only": _variant(dict.fromkeys(OUTPUT_QUANTILES, 0), hours["human_only"], rate),
+        "hybrid": _variant(costs, parameters.hybrid_human_hours[job.tier], rate),
+    }
+    hybrid = variants["hybrid"]
+    rows = []
+    assumptions = [
+        f"Bundled tier token medians: {priors['tokens_p50']}.",
+        f"Bundled token quantile ratios: {priors['ratios']}.",
+        f"Fixed pricing weights normalized to sum to one: {priors['token_mix']}.",
+        f"Bundled agent-only and human-only hours for tier {job.tier}: "
+        f"{hours['agent_only']} and {hours['human_only']}.",
+        f"Effective hybrid human hours for tier {job.tier}: {hybrid['human_hours']} (bundled prior {hours['hybrid']}).",
+        f"Bundled uncalibrated effort multipliers: {priors['effort']}.",
+        f"Effective effort multipliers: {parameters.effort}.",
+        f"Effective shrinkage k={parameters.shrinkage_k} (bundled default {priors['model']['shrinkage_k']}).",
+        f"Exponential kernel on tier distance ({TIER_DISTANCE}), log(1 + size) distance per known "
+        f"files/SLOC pair ({SIZE_DISTANCE}), and repo ({REPO_MISMATCH}), model ({MODEL_MISMATCH}), "
+        f"and effort ({EFFORT_MISMATCH}) mismatches.",
+        "Size and repository distances apply only when both jobs provide the feature.",
+        "Confidence uses effective history weights, with medium starting at 5 and high at 15.",
+        "Agent cost uses the bundled Cursor list price. Fast changes pricing only.",
+    ]
+    if history:
+        assumptions.extend(
+            [
+                f"Calibrated tier token medians: {parameters.tokens_p50}.",
+                f"Calibrated token quantile ratios: {parameters.ratios}.",
+            ]
+        )
+    if priced_as == "default":
+        assumptions.append(f"The rate card's default pricing applies to {job.model}.")
+
+    if dry_run or what_if or what_if_models:
+        alternatives = what_if_models if what_if_models else ALTERNATIVE_MODELS
+        models = [job.model]
+        for name in alternatives:
+            optional_text(name, "what-if model")
+            resolved = card.resolve(name)
+            models.append(resolved.non_fast or (name if resolved.priced_as == "default" else resolved.priced_as))
+        for model in dict.fromkeys(models):
+            fast_modes = (False, True) if _pricing_model(card, model, True) else (False,)
+            if fast_modes == (False,):
+                assumptions.append(f"The rate card has no Fast price for {model}.")
+            if card.resolve(model).priced_as == "default" and model != job.model:
+                assumptions.append(f"The rate card's default pricing applies to {model}.")
+            for effort in EFFORTS:
+                variant = replace(job, model=model, effort=effort)
+                tokens = predict(variant, history, parameters)["tokens"]
+                for fast in fast_modes:
+                    agent, row_priced_as = _price(card, mix, replace(variant, fast=fast), tokens)
+                    total = agent["p50"] + hybrid["human_cost_micro"]
+                    rows.append(
+                        {
+                            "model": model,
+                            "priced_as": row_priced_as,
+                            "effort": effort,
+                            "fast": fast,
+                            "tokens_p50": tokens["p50"],
+                            "agent_cost_micro": {key: agent[key] for key in ("p50", "p90")},
+                            "agent_cost_usd": {key: money(agent[key]) for key in ("p50", "p90")},
+                            "hybrid_total_p50_micro": total,
+                            "hybrid_total_p50_usd": money(total),
+                            "would_require_approval": agent[quantile] > threshold_micro,
+                        }
+                    )
+
+    would_require_approval = costs[quantile] > threshold_micro
+    return {
+        "check_schema": 1,
+        "mode": "dry-run" if dry_run else "run",
+        "job": asdict(job),
+        "baseline": "hybrid",
+        "estimate": {**prediction, "priced_as": priced_as, **hybrid},
+        "variants": variants,
+        "settings": {
+            "approval_threshold_micro": threshold_micro,
+            "approval_threshold_usd": money(threshold_micro),
+            "human_rate_micro_per_hour": rate_micro,
+            "human_rate_usd_per_hour": money(rate_micro),
+            "gate_quantile": quantile,
+            "calibration": str(settings.calibration),
+            "ledger": str(settings.ledger),
+            "config": str(settings.config) if settings.config is not None else None,
+            "sources": settings.sources,
+        },
+        "gate": {
+            "quantile": quantile,
+            "agent_cost_micro": costs[quantile],
+            "agent_cost_usd": money(costs[quantile]),
+        },
+        "approval_required": not dry_run and would_require_approval,
+        "would_require_approval": would_require_approval,
+        "approved": False,
+        "what_if": rows,
+        "assumptions": assumptions,
+    }
