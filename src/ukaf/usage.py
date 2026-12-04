@@ -52,6 +52,10 @@ class UsageEvent:
     fast: bool
     priced_as: str
     used_default: bool
+    long_context_list_micro: int
+    non_fast_long_context_list_micro: int
+    long_context_status: str
+    long_context_assumption: str | None
 
     @property
     def on_demand(self) -> bool:
@@ -126,6 +130,10 @@ def _row(index: int, raw: dict[str, str | None], card: PriceCard, team_token_rat
         fast=priced.fast,
         priced_as=priced.priced_as,
         used_default=priced.used_default,
+        long_context_list_micro=priced.long_context_list_micro,
+        non_fast_long_context_list_micro=priced.non_fast_long_context_list_micro,
+        long_context_status=priced.long_context_status,
+        long_context_assumption=priced.long_context_assumption,
     )
 
 

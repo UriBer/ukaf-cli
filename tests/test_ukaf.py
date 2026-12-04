@@ -15,6 +15,7 @@ from ukaf.pricing import load_pricing, price_tokens
 from ukaf.recommend import recommend
 from ukaf.reconcile import ReconciliationError, assert_reconciled
 from ukaf.render_html import render_html
+from ukaf.reporting import analyze, write_report
 from ukaf.serialize import story_document
 from ukaf.story import build_story
 from ukaf.usage import load_usage
@@ -88,6 +89,114 @@ def test_csv_included_free_and_blank_tokens(tmp_path: Path):
     assert events[1].max_mode is True
     assert events[2].billed_micro == usd_to_micro(Decimal("0.002"))
     assert events[2].agent_id == "agent-1"
+
+
+@pytest.mark.parametrize(
+    ("model", "input_tokens", "cache_read", "output", "status", "multiplier"),
+    [
+        ("grok-4.7", 0, 256_000, 1, "no", 1),
+        ("grok-4.7", 1, 256_000, 1, "yes", 2),
+        ("grok-4.7-fast", 1, 256_000, 1, "yes", 3),
+        ("grok-4.7", 1, 0, 256_001, "no", 1),
+        ("grok-4.7-500k", 1, 256_000, 1, "applied", 2),
+        ("grok-4.7-fast-500k", 1, 256_000, 1, "applied", 3),
+    ],
+)
+def test_single_request_long_context(model, input_tokens, cache_read, output, status, multiplier):
+    priced = price_tokens(
+        load_pricing(),
+        model,
+        input_tokens=input_tokens,
+        cache_write=0,
+        cache_read=cache_read,
+        output_tokens=output,
+        max_mode=False,
+        team_token_rate=False,
+        single_request=True,
+    )
+    assert priced.long_context_status == status
+    assert priced.long_context_list_micro == priced.list_micro
+    assert priced.list_micro == multiplier * (2 * input_tokens + cache_read // 2 + 6 * output)
+
+
+@pytest.mark.parametrize("model", ["composer-2.5", "grok-4.6", "grok-4.5"])
+def test_models_without_long_context_pricing(model):
+    priced = price_tokens(
+        load_pricing(),
+        model,
+        input_tokens=300_000,
+        cache_write=0,
+        cache_read=0,
+        output_tokens=100,
+        max_mode=False,
+        team_token_rate=False,
+        single_request=True,
+    )
+    assert priced.long_context_status == "not_applicable"
+    assert priced.long_context_list_micro == priced.list_micro
+
+
+def test_custom_long_context_basis_multipliers_and_surcharges(tmp_path):
+    path = tmp_path / "pricing.toml"
+    path.write_text(
+        """
+[default]
+input = 1
+cache_read = 1
+output = 1
+
+[token_rate]
+usd_per_mtok = 0.25
+
+[models.example]
+input = 1
+cache_write = 2
+cache_read = 3
+output = 4
+
+[models.example.long_context]
+threshold_tokens = 10
+threshold_basis = "input"
+input = 3
+cache_write = 2
+cache_read = 4
+output = 1.5
+"""
+    )
+    card = load_pricing(path)
+    kwargs = dict(input_tokens=9, cache_read=100, output_tokens=3, max_mode=True, team_token_rate=True)
+    no = price_tokens(card, "example", cache_write=1, **kwargs)
+    unknown = price_tokens(card, "example", cache_write=2, **kwargs)
+    assert no.long_context_status == "no"
+    assert no.long_context_list_micro == no.list_micro
+    assert unknown.long_context_status == "unknown"
+    assert unknown.list_micro == round((9 + 4 + 300 + 12) * 1.2 + 114 * 0.25)
+    assert unknown.long_context_list_micro == round((27 + 8 + 1200 + 18) * 1.2 + 114 * 0.25)
+
+
+def test_aggregated_long_context_report(tmp_path):
+    path = tmp_path / "usage.csv"
+    path.write_text(
+        "Date,Cloud Agent ID,Automation ID,Kind,Model,Max Mode,"
+        "Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost\n"
+        "2026-11-01T00:00:00Z,,,Included,grok-4.7,No,0,1,256000,1,,Included\n"
+        "2026-11-01T00:01:00Z,,,Included,grok-4.7,No,0,0,256000,1,,Included\n"
+        "2026-11-01T00:02:00Z,,,Included,grok-4.7-500k-fast,No,0,1,256000,1,,Included\n"
+    )
+    events = load_usage(path, load_pricing())
+    assert [event.long_context_status for event in events] == ["unknown", "no", "applied"]
+    assert events[0].list_micro == 128_008
+    assert events[0].long_context_list_micro == 2 * events[0].list_micro
+    assert events[1].long_context_list_micro == events[1].list_micro
+    assert events[2].long_context_list_micro == events[2].list_micro == 384_024
+    paths, doc = write_report(analyze(events, []), tmp_path, lang="en")
+    assert doc["reconciliation"]["ok"]
+    assert doc["totals"]["long_context_unknown_events"] == 1
+    assert doc["totals"]["list_micro_long_context"] == doc["totals"]["list_micro"] + events[0].list_micro
+    for key in ("md", "html"):
+        report = paths[key].read_text()
+        assert "Long-context list price range $0.640038–$0.768046" in report
+        assert "unknown for 1 usage row." in report
 
 
 def test_lockfiles_do_not_inflate_tier():

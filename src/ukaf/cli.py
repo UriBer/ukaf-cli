@@ -7,14 +7,26 @@ import sys
 from pathlib import Path
 
 from ukaf import SPONSOR_LINE, __version__
+from ukaf.check.commands import add_commands
 from ukaf.delivery import load_fixture
 from ukaf.github_api import GitHubError, fetch_pulls
 from ukaf.reconcile import ReconciliationError
 from ukaf.reporting import analyze, load_events, write_report
 
 
+class _CheckArgumentError(ValueError):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        if self.prog in {"ukaf check", "ukaf calibrate"}:
+            raise _CheckArgumentError(message)
+        super().error(message)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="ukaf",
         description="Turn coding-agent usage and pull requests into one additive cost story.",
     )
@@ -35,7 +47,17 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("mcp", help="run the MCP server over stdio")
 
-    args = parser.parse_args(argv)
+    add_commands(sub)
+    try:
+        args, extra = parser.parse_known_args(argv)
+        if extra:
+            message = f"unrecognized arguments: {' '.join(extra)}"
+            if args.command in {"check", "calibrate"}:
+                raise _CheckArgumentError(message)
+            parser.error(message)
+    except _CheckArgumentError as exc:
+        print(f"ukaf: {exc}", file=sys.stderr)
+        return 2
     if args.version or args.command is None and argv == ["--version"]:
         print(SPONSOR_LINE)
         return 0
@@ -55,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         run()
         return 0
     try:
-        return _report(args)
+        return getattr(args, "handler", _report)(args)
     except (OSError, ValueError, GitHubError, ReconciliationError) as exc:
         print(f"ukaf: {exc}", file=sys.stderr)
         return 2

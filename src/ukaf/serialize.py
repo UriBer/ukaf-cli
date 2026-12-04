@@ -33,7 +33,12 @@ def story_document(
             "start": iso(story.window_start) if story.window_start else None,
             "end": iso(story.window_end) if story.window_end else None,
         },
-        "totals": _money_block(story.events, story.tokens, story.list_micro, story.billed_micro),
+        "totals": {
+            **_money_block(story.events, story.tokens, story.list_micro, story.billed_micro),
+            "list_micro_long_context": story.list_micro_long_context,
+            "list_usd_long_context": money(story.list_micro_long_context),
+            "long_context_unknown_events": story.long_context_unknown_events,
+        },
         "features": [_feature_json(feature, hebrew) for feature in story.features],
         "overhead": {
             "events": story.overhead.events,

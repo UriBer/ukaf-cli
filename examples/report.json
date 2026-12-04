@@ -12,7 +12,10 @@
     "list_micro": 40702400,
     "billed_micro": 32800000,
     "list_usd": "$40.702400",
-    "billed_usd": "$32.800000"
+    "billed_usd": "$32.800000",
+    "list_micro_long_context": 67059600,
+    "list_usd_long_context": "$67.059600",
+    "long_context_unknown_events": 7
   },
   "features": [
     {
@@ -582,6 +585,8 @@
     "Bot and Auto skus with no published rate are priced as Grok 4.7 standard. See the pricing file.",
     "The fixes stage is only time after acceptance (a revert, a restore, or a later commit). Rework before the first green CI stays inside testing.",
     "DORA lead time equals the testing stage plus the deploy stage. It is not a separate overlapping window.",
-    "These model ids were missing from the pricing table and used the default rate: jev-1.14.0."
+    "These model ids were missing from the pricing table and used the default rate: jev-1.14.0.",
+    "The prompt threshold basis counts uncached input and cache write and includes cache read.",
+    "Long-context list price range $40.702400–$67.059600 USD. Per-request input length is unknown for 7 usage rows. The upper bound prices all tokens in the affected usage at long-context rates."
   ]
 }
