@@ -113,20 +113,34 @@ def test_mcp_check_estimate(tmp_path, monkeypatch, capsys):
         raise AssertionError("MCP must never prompt")
 
     monkeypatch.setattr("builtins.input", forbidden_prompt)
+    ledger = tmp_path / "mcp-ledger.jsonl"
+    monkeypatch.setenv("UKAF_LEDGER", str(ledger))
     assert main(["check", "--tier", "XL", "--approval-threshold", "1", "--json", "--what-if"]) == 3
     expected = json.loads(capsys.readouterr().out)
+    ledger.unlink()
     assert main(["check", "--tier", "XL", "--approval-threshold", "1", "--json", "--dry-run"]) == 0
     expected_dry_run = json.loads(capsys.readouterr().out)
 
     async def check():
         async with Client(server, read_timeout_seconds=2) as client:
-            result = await client.call_tool(
-                "check_estimate", {"tier": "XL", "approval_threshold_usd": "1", "what_if": True, "dry_run": False}
-            )
-            assert not result.is_error, result.content
-            assert result.structured_content["approval_required"]
-            assert not result.structured_content["approved"]
-            assert result.structured_content == expected
+            documents = []
+            for mode in ({}, {"store": True}):
+                result = await client.call_tool(
+                    "check_estimate", {"tier": "XL", "approval_threshold_usd": "1", "what_if": True, **mode}
+                )
+                assert not result.is_error, result.content
+                document = result.structured_content
+                assert document["mode"] == "store"
+                assert document["approval_required"]
+                assert not document["approved"]
+                assert document["job"]["id"]
+                documents.append(document)
+                assert document == {**expected, "job": {**expected["job"], "id": document["job"]["id"]}}
+            rows = [json.loads(row) for row in ledger.read_text().splitlines()]
+            for row in rows:
+                assert row.pop("created_at")
+            assert rows == documents
+            saved = ledger.read_bytes()
             dry_run = await client.call_tool(
                 "check_estimate", {"tier": "XL", "approval_threshold_usd": "1", "dry_run": True}
             )
@@ -136,6 +150,13 @@ def test_mcp_check_estimate(tmp_path, monkeypatch, capsys):
             assert dry_run.structured_content["approval_required"] is False
             assert dry_run.structured_content["would_require_approval"] is True
             assert dry_run.structured_content["what_if"]
+            conflict = await client.call_tool("check_estimate", {"tier": "S", "dry_run": True, "store": True})
+            assert conflict.is_error
+            assert "dry_run cannot be combined with store" in conflict.content[0].text
+            missing = await client.call_tool("check_estimate", {"tier": "S", "store": False})
+            assert missing.is_error
+            assert "set dry_run or store" in missing.content[0].text
+            assert ledger.read_bytes() == saved
             invalid = await client.call_tool("check_estimate", {"tier": "S", "files": -1})
             assert invalid.is_error
             assert "files must be an integer" in invalid.content[0].text

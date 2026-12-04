@@ -103,15 +103,15 @@ Cost by tier is a partition of feature spend. Overhead is a separate row. Those 
 
 Rules only. Each one names the action, the evidence from this window, and a monthly estimate in dollars or minutes. They are ranked by billed saving, then list-price saving, then minutes. Nothing in the report says "consider optimizing your workflow."
 
-## Pre-job check (dry-run)
+## Pre-job check
 
-Compare agent-only, human-only, and hybrid costs before starting a coding job. The hybrid estimate is the baseline. Use `--dry-run` to explore models, effort levels, and Fast pricing with the included what-if table. Add `--what-if` to include the table in a real check. Repeat `--what-if-model` to choose the alternative models. Fast uses the bundled rate card's paired prices where available. An explicit `--fast` requires a published pair for the selected model. Both the CLI and the local MCP tool `check_estimate` compute the estimate offline.
+Compare agent-only, human-only, and hybrid costs before starting a coding job. The hybrid estimate is the baseline. Use `--dry-run` to explore models, effort levels, and Fast pricing with the included what-if table. Use `--store` (the default) to record the estimate and apply the approval gate. Add `--what-if` to include the table in store mode. Repeat `--what-if-model` to choose the alternative models. Fast uses the bundled rate card's paired prices where available. An explicit `--fast` requires a published pair for the selected model. Both the CLI and the local MCP tool `check_estimate` compute the estimate offline.
 
 ```bash
 ukaf check --dry-run --tier M --files 7 --sloc 180
 ukaf check --dry-run --job job.toml --json
 ukaf check --job job.toml --no-fast --json
-ukaf check --tier L --id feature-42 --record --json
+ukaf check --store --tier L --id feature-42 --json
 ukaf calibrate --add-actual feature-42 --tokens 24200000 --human-hours 1.5
 ukaf calibrate --jobs completed.jsonl --json
 ```
@@ -120,9 +120,9 @@ Job files contain a top-level JSON object or TOML fields named `tier`, `files`, 
 
 The gate uses the baseline hybrid **agent** list cost only, excluding human hours (decided 2026-12-04). It compares that cost at `gate_quantile` (p75 by default) with the approval threshold ($30 by default). The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
 
-Dry-run always skips the approval prompt. It exits 0 on success or 2 for invalid input, including combinations with `--approved` or `--record`. JSON reports `"mode": "dry-run"`, `"approval_required": false`, and the threshold result in `would_require_approval`. Each what-if row reports `would_require_approval` as an informational threshold result in both modes.
+Dry-run stores nothing and skips the approval gate. It exits 0 on success or 2 for invalid input, including combinations with `--approved` or `--store`. JSON reports `"mode": "dry-run"`, `"approval_required": false`, and the threshold result in `would_require_approval`. Each what-if row reports `would_require_approval` as an informational threshold result in both modes.
 
-Before starting a job, run `ukaf check --json` with the chosen job inputs. A real check reports `"mode": "run"` and sets `would_require_approval` to the same value as `approval_required`. The CLI exits 0 when the job can proceed, 2 for invalid input, or 3 when approval is required and missing. Above the threshold, the CLI prompts on an interactive terminal. JSON and `--non-interactive` skip the prompt. If `approval_required` is true, ask the human before starting, and pass `--approved` only after explicit human approval.
+Before starting a job, run `ukaf check --store --json` with the chosen job inputs. Store mode appends the estimate to the ledger, generates a job ID if omitted, reports `"mode": "store"`, and sets `would_require_approval` to the same value as `approval_required`. The CLI exits 0 when the job can proceed, 2 for invalid input, or 3 when approval is required and missing. Above the threshold, the CLI prompts on an interactive terminal. JSON and `--non-interactive` skip the prompt. If `approval_required` is true, ask the human before starting, and pass `--approved` only after explicit human approval.
 
 The local ledger and calibration default to `~/.config/ukaf/ledger.jsonl` and `~/.config/ukaf/calibration.json`. Override them with `--ledger` and `--calibration`, `UKAF_LEDGER` and `UKAF_CALIBRATION`, or the `ledger` and `calibration` config keys. Calibration with no input flags reads the ledger. To combine it with an external jobs file, select both with `--ledger` and `--jobs`. A completed JSONL line can look like `{"job":{"tier":"M","files":7},"actual":{"tokens":18200000}}`. Optional actuals are `agent_cost_usd` and `human_hours`. The last actual for a supplied job ID wins. Calibration uses leave-one-out token error to select shrinkage. Token predictions borrow relative overruns and underruns from similar jobs using each job’s tier and effort baseline.
 
@@ -187,7 +187,7 @@ codex mcp add ukaf -- uvx --from "ukaf-cli[mcp]" ukaf mcp
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
-| `check_estimate` | `tier` plus optional job features, gate settings, `what_if`, and `dry_run` (default `false`) | Returns the same JSON estimate as the CLI and never prompts. Set `dry_run: true` for what-if comparisons and an informational threshold result. |
+| `check_estimate` | `tier` plus optional job features, gate settings, `what_if`, and mutually exclusive `dry_run` / `store` modes | Returns the same JSON estimate as the CLI and never prompts. Store mode is the default and writes the ledger. Set `dry_run: true` for what-if comparisons and an informational threshold result without writing the ledger. |
 | `build_report` | `usage_csv`, `out_dir`; optional `github_fixture`, `lang` (`en` or `he`), `pricing` | HTML, JSON, and Markdown paths, plus headline totals. Omitting the fixture puts usage in overhead. |
 | `cost_per_feature` | `usage_csv`, `github_fixture` | Per-feature list and billed costs, stage breakdown, and tier. |
 | `recommendations` | `usage_csv`, `github_fixture` | Ranked actions with evidence and estimated impact. |

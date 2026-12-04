@@ -1,5 +1,7 @@
 # ukaf check — תכנון פונקציונלי
 
+Current implementation: `ukaf check --dry-run` compares options without writing to the ledger or applying the approval gate. `ukaf check --store` records the estimate and applies the gate. Store mode is the default.
+
 > גרסה ציבורית: שמות פרויקטים ונתיבים מקומיים הוחלפו בתוויות כלליות (repo-A, repo-B, חבילה X). המספרים המצרפיים נשארו.
 
 תאריך: 4.12.2026 (Asia/Jerusalem) · יעד: `ukaf-cli` (MIT, חינמי, FinOps בלבד) · בסיס קוד: UriBer/ukaf-cli @ `6adf974` (גרסה 0.1.0) · סטטוס: **מעודכן בהחלטות אורי מ־4.12.2026 (סעיף 18 גובר על כל סעיף אחר)**; מימוש P0+P1 ב־draft PR, `feat/ukaf-check`.

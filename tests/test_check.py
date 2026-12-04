@@ -85,7 +85,7 @@ def test_non_interactive_gate(monkeypatch, capsys):
     args = ("--tier", "S", "--approval-threshold", "0")
     code, doc = check(capsys, *args, "--non-interactive")
     assert code == 3 and doc["approval_required"] and not doc["approved"]
-    assert doc["mode"] == "run" and doc["would_require_approval"] is True
+    assert doc["mode"] == "store" and doc["would_require_approval"] is True
     assert check(capsys, *args)[0] == 3
     assert main(["check", *args, "--non-interactive"]) == 3
     assert "Approval required" in capsys.readouterr().out
@@ -127,18 +127,18 @@ def test_dry_run_never_prompts(monkeypatch, capsys, threshold, decision):
     monkeypatch.setattr("builtins.input", fail_if_prompted)
     assert main(["check", "--tier", "S", "--dry-run", "--approval-threshold", threshold]) == 0
     output = capsys.readouterr().out
-    assert f"Dry run: a real run {decision} approval (hybrid agent p75 $" in output
+    assert f"Dry run: --store {decision} approval (hybrid agent p75 $" in output
     amounts = re.findall(r"\$\d+\.\d+", output)
     assert amounts and all(re.fullmatch(r"\$\d+\.\d{2}", amount) for amount in amounts)
 
 
-@pytest.mark.parametrize("flag", ["--approved", "--record"])
+@pytest.mark.parametrize("flag", ["--approved", "--store", "--record"])
 def test_dry_run_rejects_approval_and_recording(capsys, flag):
     assert main(["check", "--tier", "S", "--dry-run", flag]) == 2
     output = capsys.readouterr()
     assert not output.out
     assert output.err.startswith("ukaf: --dry-run cannot be combined")
-    assert flag in output.err
+    assert ("--store" if flag == "--record" else flag) in output.err
 
 
 @pytest.mark.parametrize(("answer", "code"), [("y", 0), ("n", 3), ("", 3)])
@@ -446,6 +446,33 @@ def test_dry_run_is_reproducible_and_offline(tmp_path, monkeypatch, capsys):
         pytest.fail("dry run opened a socket")
 
     monkeypatch.setattr("socket.socket", forbidden_socket)
-    args = ("--tier", "L", "--model", "grok-4.7-high-fast", "--what-if", "--no-fast")
+    args = ("--tier", "L", "--model", "grok-4.7-high-fast", "--dry-run", "--no-fast")
     assert check(capsys, *args) == check(capsys, *args)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("flags", [(), ("--store",), ("--record",)])
+def test_store_modes(tmp_path, capsys, flags):
+    ledger = tmp_path / "ledger.jsonl"
+    args = ("--tier", "S", "--ledger", ledger, "--approval-threshold", "0")
+    code, document = check(capsys, *args, *flags)
+    assert code == 3
+    assert document["mode"] == "store"
+    assert document["job"]["id"]
+    assert document["approval_required"] is document["would_require_approval"] is True
+    assert not document["what_if"]
+    saved = ledger.read_bytes()
+    row = json.loads(saved)
+    assert row.pop("created_at")
+    assert row == document
+    code, dry_run = check(capsys, *args, "--dry-run")
+    assert code == 0 and dry_run["what_if"]
+    assert ledger.read_bytes() == saved
+
+
+def test_check_help_hides_record_alias(capsys):
+    with pytest.raises(SystemExit) as error:
+        main(["check", "--help"])
+    assert error.value.code == 0
+    output = capsys.readouterr().out
+    assert "--dry-run" in output and "--store" in output and "--record" not in output

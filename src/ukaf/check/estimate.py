@@ -171,7 +171,7 @@ def estimate(values, settings, *, dry_run=False, what_if=False, what_if_models=N
     would_require_approval = costs[quantile] > threshold_micro
     return {
         "check_schema": 1,
-        "mode": "dry-run" if dry_run else "run",
+        "mode": "dry-run" if dry_run else "store",
         "job": asdict(job),
         "baseline": "hybrid",
         "estimate": {**prediction, "priced_as": priced_as, **hybrid},

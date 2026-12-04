@@ -99,3 +99,11 @@ def unique_jobs(history):
         else:
             identified[item.job.id] = item
     return [*identified.values(), *anonymous]
+
+
+def distinct_paths(output, *inputs):
+    for path in inputs:
+        if path is None:
+            continue
+        if output.resolve() == path.resolve() or (output.exists() and path.exists() and output.samefile(path)):
+            raise ValueError("output path must differ from input paths")

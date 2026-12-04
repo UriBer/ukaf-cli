@@ -56,7 +56,7 @@ def render_check(document):
         would_require = document["would_require_approval"]
         decision = "would require approval" if would_require else "would not require approval"
         comparison = ">" if would_require else "≤"
-        approval = f"Dry run: a real run {decision} ({gate_cost} {comparison} threshold {threshold})"
+        approval = f"Dry run: --store {decision} ({gate_cost} {comparison} threshold {threshold})"
     else:
         status = "approved" if document["approved"] else "required" if document["approval_required"] else "not required"
         approval = f"Approval {status} · {gate_cost} · threshold {threshold}"
