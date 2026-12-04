@@ -1,4 +1,4 @@
-# ukaf
+# ukaf-cli
 
 <!-- mcp-name: io.github.UriBer/ukaf-cli -->
 
