@@ -11,6 +11,7 @@ from pathlib import Path
 from ukaf.money import usd_to_micro
 
 PACKAGE_PRICING = Path(__file__).resolve().parent / "data" / "cursor.toml"
+VENDOR_PRICING = Path(__file__).resolve().parent / "data" / "vendors.toml"
 
 
 TOKEN_TYPES = ("input", "cache_write", "cache_read", "output")
@@ -60,6 +61,9 @@ class Rates:
     note: str
     long_context: LongContext | None = None
     long_context_applied: bool = False
+    vendor: str | None = None
+    source: str | None = None
+    captured: str | None = None
 
     def token_cost(self, tokens: Mapping[str, int | Decimal], *, long_context: bool = False) -> Decimal:
         rule = self.long_context if long_context and not self.long_context_applied else None
@@ -95,6 +99,9 @@ class PriceCard:
                     note=str(raw.get("note") or ""),
                     long_context=LongContext.parse(raw["long_context"]) if "long_context" in raw else None,
                     long_context_applied=bool(raw.get("long_context_applied", False)),
+                    vendor=_optional_text(raw.get("vendor")),
+                    source=_optional_text(raw.get("source")),
+                    captured=_optional_text(raw.get("captured")),
                 )
             if name in seen:
                 break
@@ -135,8 +142,14 @@ def load_pricing(path: Path | None = None) -> PriceCard:
     rate = doc.get("token_rate") or {}
     exempt = rate.get("exempt") or []
     prefixes = rate.get("native_prefixes") or []
+    models = dict(doc.get("models") or {})
+    if file.resolve() == PACKAGE_PRICING.resolve():
+        # Bundled direct-vendor prices never override a Cursor row.
+        with VENDOR_PRICING.open("rb") as handle:
+            for name, raw in (tomllib.load(handle).get("models") or {}).items():
+                models.setdefault(name, raw)
     return PriceCard(
-        models=dict(doc.get("models") or {}),
+        models=models,
         aliases={str(k): str(v) for k, v in (doc.get("aliases") or {}).items()},
         default=dict(doc["default"]),
         token_rate_per_mtok=_dec(rate.get("usd_per_mtok", "0")),
@@ -218,6 +231,10 @@ def price_tokens(
 
 def _dec(value: object) -> Decimal:
     return Decimal(str(value))
+
+
+def _optional_text(value: object) -> str | None:
+    return str(value) if value else None
 
 
 def _looks_fast(model: str) -> bool:

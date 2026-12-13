@@ -48,9 +48,10 @@ def _variant(agent, hours, rate):
     }
 
 
-def runbook_cost_estimate(job, prediction, agent_cost_micro, priced_as, history):
+def runbook_cost_estimate(job, prediction, agent_cost_micro, rates, history):
     """Map the estimate onto the DI2OPS runbook cost_estimate record (low/medium/high, fixed basis values)."""
     notes = []
+    priced_as = rates.priced_as
     confidence = prediction["confidence"]
     if confidence == "none":
         confidence = "low"
@@ -74,6 +75,11 @@ def runbook_cost_estimate(job, prediction, agent_cost_micro, priced_as, history)
         "assumed_model": job.model,
         "complexity_tier": job.tier,
     }
+    if rates.vendor is not None:
+        record["assumed_vendor"] = rates.vendor
+        notes.append(
+            f"List price from {rates.vendor}'s public pricing page ({rates.source}, captured {rates.captured})."
+        )
     if job.task_type is not None:
         record["task_type"] = job.task_type
     record["note"] = " ".join(notes)
@@ -231,7 +237,13 @@ def estimate(values, settings, *, dry_run=False, what_if=False, what_if_models=N
             "agent_cost_micro": costs[quantile],
             "agent_cost_usd": money(costs[quantile]),
         },
-        "cost_estimate": runbook_cost_estimate(job, prediction, costs["p50"], priced_as, history),
+        "pricing": {
+            "priced_as": priced_as,
+            "vendor": rates.vendor,
+            "source": rates.source,
+            "captured": rates.captured,
+        },
+        "cost_estimate": runbook_cost_estimate(job, prediction, costs["p50"], rates, history),
         "approval_required": not dry_run and would_require_approval,
         "would_require_approval": would_require_approval,
         "approved": False,

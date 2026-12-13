@@ -87,6 +87,7 @@ class Completed:
     tokens: int
     agent_cost_usd: str | None = None
     human_hours: float | None = None
+    source: str | None = None
 
 
 def similarity(job, other):

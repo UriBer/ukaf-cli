@@ -150,6 +150,32 @@ ukaf check --dry-run --tier S --task-type Verification --runbook-json
 
 The rate card covers Cursor models only. For other vendors the record is priced at the default list price and capped at `low` confidence, so treat it as a rough baseline and record actuals from the provider's own usage report.
 
+### Other vendors and where actuals come from
+
+Besides the Cursor table, the bundled rate card includes direct-vendor API list prices from `src/ukaf/data/vendors.toml`. Each row names its vendor, source page and capture date, and only prices stated unambiguously on the vendor's own page are included (all USD per million tokens, read on 2026-12-13):
+
+| Model | Input | Cache write | Cache read | Output | Source |
+| --- | --- | --- | --- | --- | --- |
+| `gpt-6.3-astra` | 8 | 10 | 0.4 | 40 | [OpenAI pricing](https://developers.openai.com/api/docs/pricing), Standard |
+| `gpt-6.2-sol` | 2 | 2.5 | 0.1 | 10 | same |
+| `gpt-6.1-terra` | 1 | 1.25 | 0.05 | 5 | same |
+| `gpt-6-luna` | 0.1 | 0.125 | 0.01 | 0.5 | same |
+| `claude-fable-5.2` | 8 | 10 | 0.2 | 40 | [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing), base tokens |
+| `claude-opus-5.5` | 4 | 5 | 0.2 | 20 | same |
+| `gemini-4-neon` | 3 | 3 | 0.15 | 15 | [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), paid tier |
+| `gemini-4-hydrogen` | 1.5 | 1.5 | 0.075 | 7.5 | same |
+
+OpenAI cache writes use the 30-minute price and Anthropic cache writes the 5-minute price. Gemini caching is implicit, so writes are billed as input. Not included because the page does not give an unambiguous flat price: the xAI Grok API cache-read price, Anthropic Haiku 5.5 (tiered by prompt length), Gemini 3.8 Flash (promotional price that changes on 2027-01-01), and every batch, flex, fast and data-residency variant. Prices change, so check the source page and use `--pricing` with your own card when it matters. A custom card replaces the bundled vendor rows. A model missing from every card is priced at the default rate and its `cost_estimate` confidence is capped at `low`. When a vendor row is used, `ukaf check --json` adds a `pricing` object with the vendor, source URL and capture date, and `cost_estimate.assumed_vendor`.
+
+`ukaf calibrate --add-actual` takes `--actual-source` with one of `cursor_export_ukaf_cli`, `provider_reported`, or `not_measured`, the values the DI2OPS runbook uses. Use `not_measured` with `--not-measured-reason` when there is no usage data: the job is recorded without tokens and calibration skips it. `--json` output then includes an `actual_cost` object in the runbook shape. Import many provider-reported rows at once with `--usage-file`, a JSONL or CSV file whose rows hold only `job_id`, `tokens`, and optionally `agent_cost_usd`, `human_hours`, and `source` (default `provider_reported`), never prompt content. The file is rejected as a whole if any row is invalid. The fit report counts completed jobs by source and model, and `--only-source` fits using one measured source only.
+
+```bash
+ukaf calibrate --add-actual feature-42 --tokens 9100000 --agent-cost-usd 4.20 --actual-source provider_reported
+ukaf calibrate --add-actual task-7 --actual-source not_measured --not-measured-reason "local run, no usage export"
+ukaf calibrate --usage-file provider-usage.csv
+ukaf calibrate --only-source provider_reported --json
+```
+
 The gate uses the baseline hybrid **agent** list cost only, excluding human hours (decided 2026-12-04). It compares that cost at `gate_quantile` (p75 by default) with the approval threshold ($30 by default). The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
 
 Dry-run stores nothing and skips the approval gate. It exits 0 on success or 2 for invalid input, including combinations with `--approved` or `--store`. JSON reports `"mode": "dry-run"`, `"approval_required": false`, and the threshold result in `would_require_approval`. Each what-if row reports `would_require_approval` as an informational threshold result in both modes.
