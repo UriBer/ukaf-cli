@@ -128,7 +128,27 @@ ukaf calibrate --add-actual feature-42 --tokens 24200000 --human-hours 1.5
 ukaf calibrate --jobs completed.jsonl --json
 ```
 
-Job files contain a top-level JSON object or TOML fields named `tier`, `files`, `sloc`, `repo`, `model`, `effort`, `fast`, and `id`. Only `tier` is required, and CLI flags override the file.
+Job files contain a top-level JSON object or TOML fields named `tier`, `files`, `sloc`, `repo`, `model`, `effort`, `fast`, `id`, and `task_type`. Only `tier` is required, and CLI flags override the file.
+
+### Task types and the runbook `cost_estimate` record
+
+The bundled priors come from feature pull requests, so a verification or review-only job (re-checking work that is already merged) is overestimated by tier alone. Pass an optional task type to scale the tier median: `--task-type Feature|Bug|Security|Documentation|Verification|Review` (case-insensitive, also the `task_type` job field and the `task_type` argument of the MCP tool). The bundled multipliers (Feature 1.0, Bug 0.7, Security 0.9, Documentation 0.35, Verification 0.3, Review 0.25) are **uncalibrated planning assumptions**: there is no bundled evidence for task types other than Feature. Jobs recorded with a task type in the ledger or a jobs file teach `ukaf calibrate` and are weighted by similarity, so the estimate improves as completed jobs accumulate. Jobs without a task type behave exactly as before. There is deliberately no tier below S, because the DI2OPS runbook `complexity_tier` values are S, M, L, and XL.
+
+Every `ukaf check --json` document also has an additive `cost_estimate` object that follows the DI2OPS runbook pre-task estimate fields. `ukaf check --runbook-json` prints only that object:
+
+```bash
+ukaf check --dry-run --tier S --task-type Verification --runbook-json
+```
+
+| Field | Value |
+| --- | --- |
+| `estimated_tokens` | p50 total tokens |
+| `estimated_cost_usd` | hybrid-baseline agent p50 at list price (a number) |
+| `confidence` | `low`, `medium`, or `high`. The raw `estimate.confidence` value `none` is reported as `low`, and confidence is capped at `low` for a model missing from the rate card or a task type with no completed jobs |
+| `basis` | `historical` when completed jobs informed the estimate, otherwise `heuristic` |
+| `estimator`, `estimator_version`, `assumed_model`, `complexity_tier`, `task_type`, `note` | as named. Add `assumed_vendor` and `estimated_at` yourself, because the CLI stays offline and deterministic |
+
+The rate card covers Cursor models only. For other vendors the record is priced at the default list price and capped at `low` confidence, so treat it as a rough baseline and record actuals from the provider's own usage report.
 
 The gate uses the baseline hybrid **agent** list cost only, excluding human hours (decided 2026-12-04). It compares that cost at `gate_quantile` (p75 by default) with the approval threshold ($30 by default). The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
 

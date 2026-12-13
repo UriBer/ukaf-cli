@@ -5,7 +5,7 @@ description: Estimate coding-agent job costs before starting, compare agent-only
 
 # ukaf-check
 
-Explore options freely with `ukaf check --dry-run --json --tier S` or the local MCP tool `check_estimate` with `dry_run: true`. Dry-run includes a what-if table and reports the threshold result in `would_require_approval` for information. Choose the tier for the planned work and include the expected files, SLOC, repository, model, effort, and Fast setting when known.
+Explore options freely with `ukaf check --dry-run --json --tier S` or the local MCP tool `check_estimate` with `dry_run: true`. Dry-run includes a what-if table and reports the threshold result in `would_require_approval` for information. Choose the tier for the planned work, set `--task-type` (Feature, Bug, Security, Documentation, Verification, or Review) when the job is not new feature work, and include the expected files, SLOC, repository, model, effort, and Fast setting when known.
 
 Report the agent-only, human-only, and hybrid costs and human hours. Use the hybrid estimate as the baseline and include the confidence and the agent cost used by the gate.
 

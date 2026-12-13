@@ -24,6 +24,17 @@ low = 0.8
 medium = 1.0
 high = 1.25
 
+# Uncalibrated planning assumptions: token multipliers relative to a Feature job of the same tier.
+# The 28-PR sample is feature work only, so other task types have no bundled evidence yet.
+# Completed jobs recorded with a task type refine these through ukaf calibrate.
+[task_type]
+Feature = 1.0
+Bug = 0.7
+Security = 0.9
+Documentation = 0.35
+Verification = 0.3
+Review = 0.25
+
 [human_hours.S]
 agent_only = 0.10
 human_only = 2.0

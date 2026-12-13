@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from decimal import Decimal, DecimalException
 
+from ukaf import __version__
 from ukaf.check.calibrate import load_calibration
 from ukaf.check.model import (
     EFFORT_MISMATCH,
@@ -45,6 +46,38 @@ def _variant(agent, hours, rate):
         "total_cost_micro": total,
         "total_cost_usd": {name: money(cost) for name, cost in total.items()},
     }
+
+
+def runbook_cost_estimate(job, prediction, agent_cost_micro, priced_as, history):
+    """Map the estimate onto the DI2OPS runbook cost_estimate record (low/medium/high, fixed basis values)."""
+    notes = []
+    confidence = prediction["confidence"]
+    if confidence == "none":
+        confidence = "low"
+        notes.append("No similar completed jobs: bundled priors only.")
+    if job.task_type is not None and not any(item.job.task_type == job.task_type for item in history):
+        confidence = "low"
+        notes.append(
+            f"No completed {job.task_type} jobs in the history: the task-type multiplier is an uncalibrated assumption."
+        )
+    if priced_as == "default":
+        confidence = "low"
+        notes.append(f"{job.model} is not in the rate card: cost uses the default list price.")
+    notes.append("Cost is the hybrid-baseline agent p50 at list price; actual cost source is recorded separately.")
+    record = {
+        "estimated_tokens": prediction["tokens"]["p50"],
+        "estimated_cost_usd": float(Decimal(agent_cost_micro) / MICRO),
+        "confidence": confidence,
+        "basis": "historical" if prediction["basis"] == "history" else "heuristic",
+        "estimator": "ukaf-cli",
+        "estimator_version": __version__,
+        "assumed_model": job.model,
+        "complexity_tier": job.tier,
+    }
+    if job.task_type is not None:
+        record["task_type"] = job.task_type
+    record["note"] = " ".join(notes)
+    return record
 
 
 def estimate(values, settings, *, dry_run=False, what_if=False, what_if_models=None, pricing=None):
@@ -100,6 +133,11 @@ def estimate(values, settings, *, dry_run=False, what_if=False, what_if_models=N
         )
     if priced_as == "default":
         assumptions.append(f"The rate card's default pricing applies to {job.model}.")
+    if job.task_type is not None:
+        assumptions.append(
+            f"Task type {job.task_type} scales the tier token median by "
+            f"{parameters.task_type.get(job.task_type, 1.0)} (bundled multipliers are uncalibrated: {priors['task_type']})."
+        )
 
     long_context = None
     rule = rates.long_context
@@ -193,6 +231,7 @@ def estimate(values, settings, *, dry_run=False, what_if=False, what_if_models=N
             "agent_cost_micro": costs[quantile],
             "agent_cost_usd": money(costs[quantile]),
         },
+        "cost_estimate": runbook_cost_estimate(job, prediction, costs["p50"], priced_as, history),
         "approval_required": not dry_run and would_require_approval,
         "would_require_approval": would_require_approval,
         "approved": False,

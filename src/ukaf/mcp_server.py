@@ -87,6 +87,7 @@ def check_estimate(
     what_if: bool = False,
     dry_run: bool = False,
     store: bool | None = None,
+    task_type: Literal["Feature", "Bug", "Security", "Documentation", "Verification", "Review"] | None = None,
 ) -> dict[str, object]:
     """Estimate a job offline and never prompt.
 
@@ -109,6 +110,8 @@ def check_estimate(
         job = {"tier": tier, "files": files, "sloc": sloc, "repo": repo, "effort": effort, "fast": fast}
         if model is not None:
             job["model"] = model
+        if task_type is not None:
+            job["task_type"] = task_type
         if not dry_run:
             distinct_paths(settings.ledger, settings.config, settings.calibration)
             job["id"] = uuid4().hex

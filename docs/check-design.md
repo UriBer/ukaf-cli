@@ -688,3 +688,7 @@ Cursor leaves the threshold treatment of cache reads unspecified. The rate card 
 ### Scope change (Uri, 4 December 2026) — no caching
 
 Cache-ratio features and variants, cache hit-rate measurement, and integration with the Langfuse/LiteLLM POC are out of scope. The token mix, including cache reads, remains solely a pricing constant in the priors. It is excluded from inputs and what-if scenarios. The focus is a stable, tested `ukaf check` dry-run, including estimation and what-if, with Fast as a billing multiplier and the approval gate in store mode.
+
+### Task types and runbook-compatible output (December 2026)
+
+Requested by the first multi-agent pilot, where verification-only tasks were overestimated. `Job.task_type` (Feature, Bug, Security, Documentation, Verification, Review) is optional. It multiplies the tier token median by a bundled, uncalibrated factor from `priors.toml` and adds a mismatch distance of 0.6 to the similarity kernel, so completed jobs of the same type dominate the history weights. Calibration divides each observation by its task multiplier before fitting tier and effort medians, so Verification history never lowers the Feature baseline. Jobs without a task type produce the same numbers as before. No XS tier is added, because the runbook `complexity_tier` enum is S, M, L, XL. The additive `cost_estimate` object maps `confidence: none` to `low` and `basis` to `historical` or `heuristic`, and caps confidence at `low` when the model is unpriced or no completed job shares the task type.
