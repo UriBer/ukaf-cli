@@ -613,3 +613,213 @@ def test_calibration_file_without_task_types_still_loads(tmp_path, capsys):
     calibration.write_text(json.dumps(state))
     _, doc = check(capsys, "--tier", "M", "--task-type", "Bug", "--calibration", calibration)
     assert_runbook_record(doc["cost_estimate"])
+
+
+RUNBOOK_SOURCES = {"cursor_export_ukaf_cli", "provider_reported", "not_measured"}
+
+
+def calibrate_json(capsys, *args):
+    code = main(["calibrate", "--json", *map(str, args)])
+    output = capsys.readouterr()
+    return code, (json.loads(output.out) if output.out.strip() else None), output.err
+
+
+def stored_job(capsys, ledger, job_id, *extra):
+    code, doc = check(capsys, "--tier", "M", "--id", job_id, "--ledger", ledger, "--store", *extra)
+    assert code == 0
+    return doc
+
+
+def test_vendor_rate_card_rows_are_cited_and_do_not_override_cursor():
+    import tomllib
+
+    from ukaf.pricing import PACKAGE_PRICING, VENDOR_PRICING
+
+    with VENDOR_PRICING.open("rb") as handle:
+        vendors = tomllib.load(handle)["models"]
+    with PACKAGE_PRICING.open("rb") as handle:
+        cursor = tomllib.load(handle)["models"]
+    assert vendors
+    assert not set(vendors) & set(cursor)
+    for name, row in vendors.items():
+        assert row["vendor"] in {"OpenAI", "Anthropic", "Google"}, name
+        assert row["source"].startswith("https://"), name
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["captured"]), name
+        assert all(row[kind] > 0 for kind in TOKEN_TYPES), name
+    card = load_pricing()
+    rates = card.resolve("gpt-6.2-sol")
+    assert (rates.priced_as, rates.vendor) == ("gpt-6.2-sol", "OpenAI")
+    assert card.resolve("grok-4.7").vendor is None
+    assert card.resolve("claude-sonnet-5.5").priced_as == "claude-sonnet-5.5"
+
+
+def test_vendor_priced_check_reports_vendor_and_source(capsys):
+    _, doc = check(capsys, "--tier", "S", "--model", "gpt-6.2-sol")
+    record = doc["cost_estimate"]
+    assert record["assumed_vendor"] == "OpenAI"
+    assert record["assumed_model"] == "gpt-6.2-sol"
+    assert "not in the rate card" not in record["note"]
+    assert doc["pricing"]["priced_as"] == "gpt-6.2-sol"
+    assert doc["pricing"]["source"].startswith("https://")
+    assert doc["pricing"]["captured"] == "2026-12-13"
+    rates = load_pricing().resolve("gpt-6.2-sol")
+    mix = {key: Decimal(str(value)) for key, value in load_priors()["token_mix"].items()}
+    expected = rates.token_cost(mix, long_context=False) / sum(mix.values()) * 13_100_000
+    assert doc["estimate"]["agent_cost_micro"]["p50"] == usd_to_micro(expected)
+    _, cursor = check(capsys, "--tier", "S")
+    assert "assumed_vendor" not in cursor["cost_estimate"]
+    assert cursor["pricing"]["vendor"] is None
+
+
+def test_unknown_model_stays_default_priced_and_low_confidence(capsys):
+    _, doc = check(capsys, "--tier", "S", "--model", "gpt-9-imaginary")
+    assert doc["pricing"]["priced_as"] == "default"
+    assert doc["cost_estimate"]["confidence"] == "low"
+    assert "assumed_vendor" not in doc["cost_estimate"]
+
+
+def test_custom_pricing_card_replaces_bundled_vendor_rows(capsys, tmp_path):
+    card = tmp_path / "card.toml"
+    card.write_text("[default]\ninput = 1\ncache_write = 1\ncache_read = 0.1\noutput = 2\n")
+    _, doc = check(capsys, "--tier", "S", "--model", "gpt-6.2-sol", "--pricing", card, "--dry-run")
+    assert doc["pricing"]["priced_as"] == "default"
+
+
+def test_add_actual_records_source_and_reports_runbook_actual(tmp_path, capsys):
+    ledger, calibration = tmp_path / "ledger.jsonl", tmp_path / "cal.json"
+    stored_job(capsys, ledger, "one")
+    args = ["--ledger", ledger, "--calibration", calibration]
+    code, doc, _ = calibrate_json(
+        capsys,
+        *args,
+        "--add-actual",
+        "one",
+        "--tokens",
+        9_000_000,
+        "--agent-cost-usd",
+        "4.25",
+        "--actual-source",
+        "provider_reported",
+    )
+    assert code == 0
+    assert doc["actual_cost"] == {"actual_tokens": 9_000_000, "actual_cost_usd": 4.25, "source": "provider_reported"}
+    assert doc["actual_cost"]["source"] in RUNBOOK_SOURCES
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert rows[-1]["actual"]["source"] == "provider_reported"
+    state = json.loads(calibration.read_text())
+    assert state["history"][0]["actual"]["source"] == "provider_reported"
+    assert doc["fit_report"]["sources"] == {"provider_reported": 1}
+    assert doc["fit_report"]["models"] == {"grok-4.7": 1}
+
+
+def test_actual_source_is_validated(tmp_path, capsys):
+    assert main(["calibrate", "--add-actual", "x", "--tokens", "1", "--actual-source", "guess"]) == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert main(["calibrate", "--tokens", "5", "--actual-source", "provider_reported"]) == 2
+    assert "--actual-source requires --add-actual" in capsys.readouterr().err
+    rows = tmp_path / "jobs.jsonl"
+    rows.write_text('{"job":{"tier":"S"},"actual":{"tokens":5,"source":"made_up"}}\n')
+    assert main(["calibrate", "--jobs", str(rows), "--calibration", str(tmp_path / "c.json")]) == 2
+    assert "actual source must be one of" in capsys.readouterr().err
+
+
+def test_not_measured_actual_is_recorded_without_tokens(tmp_path, capsys):
+    ledger, calibration = tmp_path / "ledger.jsonl", tmp_path / "cal.json"
+    stored_job(capsys, ledger, "one")
+    stored_job(capsys, ledger, "two")
+    args = ["--ledger", ledger, "--calibration", calibration]
+    assert calibrate_json(capsys, *args, "--add-actual", "one", "--tokens", 8_000_000)[0] == 0
+    code, _, error = calibrate_json(capsys, *args, "--add-actual", "two", "--actual-source", "not_measured")
+    assert code == 2 and "--not-measured-reason" in error
+    code, doc, _ = calibrate_json(
+        capsys,
+        *args,
+        "--add-actual",
+        "two",
+        "--actual-source",
+        "not_measured",
+        "--not-measured-reason",
+        "local agent run, no usage export",
+    )
+    assert code == 0
+    assert doc["actual_cost"] == {
+        "actual_tokens": None,
+        "actual_cost_usd": None,
+        "source": "not_measured",
+        "not_measured_reason": "local agent run, no usage export",
+    }
+    assert doc["fit_report"]["jobs"] == 1
+    last = json.loads(ledger.read_text().splitlines()[-1])
+    assert last["actual"]["source"] == "not_measured"
+    # Later runs skip the unmeasured row instead of failing.
+    assert calibrate_json(capsys, *args)[1]["fit_report"]["jobs"] == 1
+
+
+@pytest.mark.parametrize("suffix", ["jsonl", "csv"])
+def test_usage_file_import(tmp_path, capsys, suffix):
+    ledger, calibration = tmp_path / "ledger.jsonl", tmp_path / "cal.json"
+    for job_id in ("a", "b"):
+        stored_job(capsys, ledger, job_id)
+    usage = tmp_path / f"usage.{suffix}"
+    if suffix == "csv":
+        usage.write_text("job_id,tokens,agent_cost_usd,source\na,7000000,3.10,\nb,9000000,,cursor_export_ukaf_cli\n")
+    else:
+        usage.write_text(
+            '{"job_id":"a","tokens":7000000,"agent_cost_usd":"3.10"}\n'
+            '{"job_id":"b","tokens":9000000,"source":"cursor_export_ukaf_cli"}\n'
+        )
+    code, doc, _ = calibrate_json(capsys, "--ledger", ledger, "--calibration", calibration, "--usage-file", usage)
+    assert code == 0
+    assert doc["fit_report"]["jobs"] == 2
+    assert doc["fit_report"]["sources"] == {"provider_reported": 1, "cursor_export_ukaf_cli": 1}
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert [row["actual"]["source"] for row in rows if row.get("actual")] == [
+        "provider_reported",
+        "cursor_export_ukaf_cli",
+    ]
+    assert rows[-2]["actual"]["agent_cost_usd"] == "3.10"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '{"job_id":"missing","tokens":5}',
+        '{"job_id":"a","tokens":5,"prompt":"secret"}',
+        '{"job_id":"a","tokens":5,"source":"not_measured"}',
+    ],
+)
+def test_usage_file_errors_leave_ledger_untouched(tmp_path, capsys, line):
+    ledger = tmp_path / "ledger.jsonl"
+    stored_job(capsys, ledger, "a")
+    before = ledger.read_bytes()
+    usage = tmp_path / "usage.jsonl"
+    usage.write_text('{"job_id":"a","tokens":5}\n' + line + "\n")
+    code, _, error = calibrate_json(
+        capsys, "--ledger", ledger, "--calibration", tmp_path / "c.json", "--usage-file", usage
+    )
+    assert code == 2 and error.startswith("ukaf:")
+    assert ledger.read_bytes() == before
+
+
+def test_only_source_filters_the_fit(tmp_path, capsys):
+    jobs = tmp_path / "jobs.jsonl"
+    rows = [
+        {"job": {"tier": "S"}, "actual": {"tokens": 6_000_000, "source": "provider_reported"}},
+        {"job": {"tier": "S"}, "actual": {"tokens": 6_500_000, "source": "provider_reported"}},
+        {"job": {"tier": "S"}, "actual": {"tokens": 30_000_000, "source": "cursor_export_ukaf_cli"}},
+        {"job": {"tier": "S"}, "actual": {"tokens": 7_000_000}},
+    ]
+    jobs.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    calibration = tmp_path / "cal.json"
+    _, everything, _ = calibrate_json(capsys, "--jobs", jobs, "--calibration", calibration)
+    assert everything["fit_report"]["sources"] == {
+        "provider_reported": 2,
+        "cursor_export_ukaf_cli": 1,
+        "unspecified": 1,
+    }
+    _, only, _ = calibrate_json(
+        capsys, "--jobs", jobs, "--calibration", calibration, "--only-source", "provider_reported"
+    )
+    assert only["fit_report"]["jobs"] == 2
+    assert only["fit_report"]["only_source"] == "provider_reported"
+    assert everything["fit_report"]["only_source"] is None

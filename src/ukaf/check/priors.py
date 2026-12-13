@@ -9,6 +9,8 @@ EFFORTS = ("low", "medium", "high")
 TASK_TYPES = ("Feature", "Bug", "Security", "Documentation", "Verification", "Review")
 QUANTILE_LEVELS = {"p10": 0.10, "p25": 0.25, "p50": 0.50, "p75": 0.75, "p90": 0.90}
 OUTPUT_QUANTILES = ("p10", "p50", "p75", "p90")
+ACTUAL_SOURCES = ("cursor_export_ukaf_cli", "provider_reported", "not_measured")
+MEASURED_SOURCES = ("cursor_export_ukaf_cli", "provider_reported")
 DEFAULT_MODEL = "grok-4.7"
 ALTERNATIVE_MODELS = ("grok-4.6", "composer-2.5")
 

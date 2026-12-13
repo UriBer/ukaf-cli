@@ -1,0 +1,93 @@
+# Direct-vendor API list prices for models that are not in the Cursor table (cursor.toml).
+# USD per million tokens. Only prices read from the vendor's own public pricing page are listed.
+# Every row carries vendor, source (page URL) and captured (date the page was read).
+# A model that is missing here is priced at the default rate and its estimate confidence is capped at low.
+# Left out because the page did not state an unambiguous flat price: the xAI Grok API cache-read price
+# (the page lists input and output only), Anthropic Haiku 5.5 (tiered at 100,000 prompt tokens),
+# Gemini 3.8 Flash (promotional price that changes on 2027-01-01), and all batch, flex, fast and
+# regional or data-residency variants. claude-sonnet-5.5 stays in cursor.toml, where it already
+# matches the Anthropic page.
+
+# OpenAI, Standard processing, short context. cache_write is the 30-minute prompt-cache write price.
+# Anthropic, Claude API base tokens. cache_write is the 5-minute write price.
+# Google, Gemini Developer API paid tier. Caching is implicit only, so cache writes are billed as input.
+
+[models."gpt-6.3-astra"]
+vendor = "OpenAI"
+source = "https://developers.openai.com/api/docs/pricing"
+captured = "2026-12-13"
+input = 8
+cache_write = 10
+cache_read = 0.4
+output = 40
+note = "OpenAI Standard processing."
+
+[models."gpt-6.2-sol"]
+vendor = "OpenAI"
+source = "https://developers.openai.com/api/docs/pricing"
+captured = "2026-12-13"
+input = 2
+cache_write = 2.5
+cache_read = 0.1
+output = 10
+note = "OpenAI Standard processing."
+
+[models."gpt-6.1-terra"]
+vendor = "OpenAI"
+source = "https://developers.openai.com/api/docs/pricing"
+captured = "2026-12-13"
+input = 1
+cache_write = 1.25
+cache_read = 0.05
+output = 5
+note = "OpenAI Standard processing."
+
+[models."gpt-6-luna"]
+vendor = "OpenAI"
+source = "https://developers.openai.com/api/docs/pricing"
+captured = "2026-12-13"
+input = 0.1
+cache_write = 0.125
+cache_read = 0.01
+output = 0.5
+note = "OpenAI Standard processing."
+
+[models."claude-fable-5.2"]
+vendor = "Anthropic"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+captured = "2026-12-13"
+input = 8
+cache_write = 10
+cache_read = 0.2
+output = 40
+note = "Anthropic Claude API base price."
+
+[models."claude-opus-5.5"]
+vendor = "Anthropic"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+captured = "2026-12-13"
+input = 4
+cache_write = 5
+cache_read = 0.2
+output = 20
+note = "Anthropic Claude API base price."
+
+[models."gemini-4-neon"]
+vendor = "Google"
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+captured = "2026-12-13"
+input = 3
+cache_write = 3
+cache_read = 0.15
+output = 15
+note = "Gemini Developer API paid tier. Implicit caching only, so cache writes are billed as input."
+
+[models."gemini-4-hydrogen"]
+vendor = "Google"
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+captured = "2026-12-13"
+input = 1.5
+cache_write = 1.5
+cache_read = 0.075
+output = 7.5
+note = "Gemini Developer API paid tier. Implicit caching only, so cache writes are billed as input."

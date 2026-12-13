@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 import tomllib
+from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,12 +15,23 @@ from ukaf.check.ledger import (
     append_row,
     completed_document,
     distinct_paths,
+    not_measured_document,
     prepare_actual,
     read_completed,
+    read_usage_file,
     unique_jobs,
 )
 from ukaf.check.model import Job
-from ukaf.check.priors import DEFAULT_MODEL, EFFORTS, TASK_TYPES, TIERS, load_priors, prior_parameters
+from ukaf.check.priors import (
+    ACTUAL_SOURCES,
+    DEFAULT_MODEL,
+    EFFORTS,
+    MEASURED_SOURCES,
+    TASK_TYPES,
+    TIERS,
+    load_priors,
+    prior_parameters,
+)
 from ukaf.check.render import render_check
 from ukaf.pricing import load_pricing
 from ukaf.serialize import dumps_json
@@ -89,6 +101,20 @@ def add_commands(sub):
     calibrate.add_argument("--tokens", type=int, help="actual total tokens (required with --add-actual)")
     calibrate.add_argument("--human-hours", help="actual human hours for --add-actual")
     calibrate.add_argument("--agent-cost-usd", help="actual agent cost in USD for --add-actual")
+    calibrate.add_argument(
+        "--actual-source",
+        choices=ACTUAL_SOURCES,
+        help="where the actual came from (runbook values); not_measured records the job without tokens",
+    )
+    calibrate.add_argument("--not-measured-reason", help="why the actual was not measured (with not_measured)")
+    calibrate.add_argument(
+        "--usage-file",
+        type=Path,
+        help="import aggregate usage rows (job_id, tokens, agent_cost_usd, human_hours, source) from JSONL or CSV",
+    )
+    calibrate.add_argument(
+        "--only-source", choices=MEASURED_SOURCES, help="fit using only completed jobs with this actual source"
+    )
 
 
 def _read_job(path):
@@ -163,44 +189,86 @@ def run_check(args):
 
 def run_calibrate(args):
     settings = load_settings(config=args.config, ledger=args.ledger, calibration=args.calibration)
-    distinct_paths(settings.calibration, settings.ledger, settings.config, args.jobs)
+    if args.usage_file is not None and args.add_actual is not None:
+        raise ValueError("--usage-file cannot be combined with --add-actual")
+    if args.actual_source == "not_measured" and args.add_actual is None:
+        raise ValueError("--actual-source not_measured requires --add-actual")
+    if args.actual_source is not None and args.add_actual is None and args.usage_file is None:
+        raise ValueError("--actual-source requires --add-actual")
+    if args.not_measured_reason is not None and args.actual_source != "not_measured":
+        raise ValueError("--not-measured-reason requires --actual-source not_measured")
+    distinct_paths(settings.calibration, settings.ledger, settings.config, args.jobs, args.usage_file)
     card = load_pricing()
     prior = prior_parameters(load_priors())
     history = []
     ledger_selected = settings.sources["ledger"] != "default"
-    if args.jobs is None or ledger_selected or args.add_actual is not None:
-        if settings.ledger.exists() or ledger_selected or args.add_actual is not None:
+    writes_ledger = args.add_actual is not None or args.usage_file is not None
+    if args.jobs is None or ledger_selected or writes_ledger:
+        if settings.ledger.exists() or ledger_selected or writes_ledger:
             history.extend(read_completed(settings.ledger, card, skip_pending=True))
     if args.jobs is not None:
         history.extend(read_completed(args.jobs, card))
 
     added = None
+    recorded = []
+    actual_cost = None
+    if args.usage_file is not None:
+        distinct_paths(settings.ledger, settings.config, args.jobs, args.usage_file)
+        imported = [
+            prepare_actual(settings.ledger, job_id, actual, card) for job_id, actual in read_usage_file(args.usage_file)
+        ]
+        history.extend(imported)
+        recorded.extend(completed_document(item) for item in imported)
     if args.add_actual is not None:
         distinct_paths(settings.ledger, settings.config, args.jobs)
-        added = prepare_actual(
-            settings.ledger,
-            args.add_actual,
-            {
-                "tokens": args.tokens,
-                "human_hours": args.human_hours,
-                "agent_cost_usd": args.agent_cost_usd,
-            },
-            card,
-        )
-        history.append(added)
+        if args.actual_source == "not_measured":
+            recorded.append(not_measured_document(settings.ledger, args.add_actual, args.not_measured_reason, card))
+            actual_cost = {
+                "actual_tokens": None,
+                "actual_cost_usd": None,
+                "source": "not_measured",
+                "not_measured_reason": args.not_measured_reason.strip(),
+            }
+        else:
+            added = prepare_actual(
+                settings.ledger,
+                args.add_actual,
+                {
+                    "tokens": args.tokens,
+                    "human_hours": args.human_hours,
+                    "agent_cost_usd": args.agent_cost_usd,
+                    "source": args.actual_source,
+                },
+                card,
+            )
+            history.append(added)
+            recorded.append(completed_document(added))
+            actual_cost = {
+                "actual_tokens": added.tokens,
+                "actual_cost_usd": float(added.agent_cost_usd) if added.agent_cost_usd is not None else None,
+                **({"source": added.source} if added.source else {}),
+            }
     elif any(value is not None for value in (args.tokens, args.human_hours, args.agent_cost_usd)):
         raise ValueError("--tokens, --human-hours, and --agent-cost-usd require --add-actual")
 
-    state = fit(unique_jobs(history), prior)
-    if added is not None:
-        append_row(settings.ledger, completed_document(added))
-    write_calibration(settings.calibration, state)
+    history = unique_jobs(history)
+    selected = [item for item in history if args.only_source in (None, item.source)]
+    state = fit(selected, prior)
     report = state["fit_report"]
+    report["sources"] = dict(Counter(item.source or "unspecified" for item in selected))
+    report["models"] = dict(Counter(item.job.model for item in selected))
+    report["only_source"] = args.only_source
+    for document in recorded:
+        append_row(settings.ledger, document)
+    write_calibration(settings.calibration, state)
     result = {"calibration": str(settings.calibration), "fit_report": report}
+    if actual_cost is not None:
+        result["actual_cost"] = actual_cost
     if args.json:
         print(dumps_json(result), end="")
     else:
         print(f"Wrote {settings.calibration} using {report['jobs']} completed jobs (k={report['shrinkage_k']}).")
+        print(f"  Actual sources: {report['sources'] or 'none'} · models: {report['models'] or 'none'}")
         if report["calibrated_error"] is None:
             print("Leave-one-out evaluation requires at least two completed jobs.")
         else:
