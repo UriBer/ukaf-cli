@@ -19,7 +19,7 @@ from ukaf.check.ledger import (
     unique_jobs,
 )
 from ukaf.check.model import Job
-from ukaf.check.priors import DEFAULT_MODEL, EFFORTS, TIERS, load_priors, prior_parameters
+from ukaf.check.priors import DEFAULT_MODEL, EFFORTS, TASK_TYPES, TIERS, load_priors, prior_parameters
 from ukaf.check.render import render_check
 from ukaf.pricing import load_pricing
 from ukaf.serialize import dumps_json
@@ -44,6 +44,11 @@ def add_commands(sub):
         parser.add_argument("--json", action="store_true", help="write JSON output")
     check.set_defaults(handler=run_check)
     check.add_argument("--tier", choices=TIERS, help="job size tier (required unless set in the job file)")
+    check.add_argument(
+        "--task-type",
+        dest="task_type",
+        help=f"task type, case-insensitive ({', '.join(TASK_TYPES)}); omit to keep tier-only estimates",
+    )
     check.add_argument("--files", type=int, help="expected number of changed files")
     check.add_argument("--sloc", type=int, help="expected changed lines of source code")
     check.add_argument("--repo", help="repository identifier")
@@ -67,6 +72,11 @@ def add_commands(sub):
         "--what-if", action="store_true", help="compare models, effort, and Fast pricing (on in dry-run)"
     )
     check.add_argument("--what-if-model", action="append", help="choose an alternative model (repeatable)")
+    check.add_argument(
+        "--runbook-json",
+        action="store_true",
+        help="print only the DI2OPS runbook cost_estimate object as JSON (implies --json)",
+    )
     check.add_argument("--non-interactive", action="store_true", help="skip the approval prompt")
     check.add_argument("--approved", action="store_true", help="indicate explicit human approval")
     check.add_argument("--store", action="store_true", help="record the estimate and apply the approval gate (default)")
@@ -127,6 +137,7 @@ def run_check(args):
         document["approval_required"]
         and not args.approved
         and not args.json
+        and not args.runbook_json
         and not args.non_interactive
         and sys.stdin.isatty()
         and sys.stdout.isatty()
@@ -141,7 +152,9 @@ def run_check(args):
     if store_mode:
         append_row(settings.ledger, document)
     if not prompt:
-        if args.json:
+        if args.runbook_json:
+            print(dumps_json(document["cost_estimate"]), end="")
+        elif args.json:
             print(dumps_json(document), end="")
         else:
             print(render_check(document))

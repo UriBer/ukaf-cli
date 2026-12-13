@@ -162,3 +162,26 @@ def test_mcp_check_estimate(tmp_path, monkeypatch, capsys):
             assert "files must be an integer" in invalid.content[0].text
 
     _run_client_test(check)
+
+
+def test_mcp_check_estimate_task_type(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for key in ("UKAF_CONFIG", "UKAF_CALIBRATION", "UKAF_LEDGER"):
+        monkeypatch.delenv(key, raising=False)
+
+    async def check():
+        async with Client(server, read_timeout_seconds=2) as client:
+            result = await client.call_tool(
+                "check_estimate", {"tier": "S", "dry_run": True, "task_type": "Verification"}
+            )
+            assert not result.is_error, result.content
+            document = result.structured_content
+            assert document["job"]["task_type"] == "Verification"
+            assert document["cost_estimate"]["task_type"] == "Verification"
+            assert document["cost_estimate"]["confidence"] == "low"
+            invalid = await client.call_tool("check_estimate", {"tier": "S", "dry_run": True, "task_type": "Chore"})
+            assert invalid.is_error
+
+    asyncio.run(check())

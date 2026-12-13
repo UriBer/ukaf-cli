@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import exp, log, log1p
 
-from ukaf.check.priors import DEFAULT_MODEL, EFFORTS, OUTPUT_QUANTILES, QUANTILE_LEVELS, TIERS
+from ukaf.check.priors import DEFAULT_MODEL, EFFORTS, OUTPUT_QUANTILES, QUANTILE_LEVELS, TASK_TYPES, TIERS
 from ukaf.pricing import PriceCard
 
 # Distance coefficients for the exponential similarity kernel.
@@ -12,6 +12,7 @@ SIZE_DISTANCE = 0.5
 REPO_MISMATCH = 1.0
 MODEL_MISMATCH = 0.6
 EFFORT_MISMATCH = 0.5
+TASK_TYPE_MISMATCH = 0.6
 
 
 def optional_text(value, name):
@@ -36,6 +37,7 @@ class Job:
     effort: str = "medium"
     fast: bool = False
     id: str | None = None
+    task_type: str | None = None
 
     @classmethod
     def parse(cls, values, card: PriceCard):
@@ -58,6 +60,12 @@ class Job:
         fast = values.get("fast", False)
         if type(fast) is not bool:
             raise ValueError("fast must be true or false")
+        task_type = optional_text(values.get("task_type"), "task_type")
+        if task_type is not None:
+            by_name = {name.casefold(): name for name in TASK_TYPES}
+            task_type = by_name.get(task_type.strip().casefold())
+            if task_type is None:
+                raise ValueError(f"task_type must be one of {', '.join(TASK_TYPES)}")
         sizes = {
             name: count(values[name], name) if values.get(name) is not None else None for name in ("files", "sloc")
         }
@@ -69,6 +77,7 @@ class Job:
             effort=effort,
             fast=fast,
             id=optional_text(values.get("id"), "id"),
+            task_type=task_type,
         )
 
 
@@ -89,6 +98,8 @@ def similarity(job, other):
         distance += REPO_MISMATCH
     distance += MODEL_MISMATCH * (job.model != other.model)
     distance += EFFORT_MISMATCH * (job.effort != other.effort)
+    if job.task_type is not None and other.task_type is not None and job.task_type != other.task_type:
+        distance += TASK_TYPE_MISMATCH
     return exp(-distance)
 
 
@@ -103,8 +114,13 @@ def weighted_quantile(samples, level):
     return ordered[-1][0]
 
 
+def task_multiplier(job, parameters):
+    """Token multiplier for the job's task type; jobs without a type keep the Feature-based tier median."""
+    return parameters.task_type.get(job.task_type, 1.0) if job.task_type is not None else 1.0
+
+
 def median_tokens(job, parameters):
-    return parameters.tokens_p50[job.tier] * parameters.effort[job.effort]
+    return parameters.tokens_p50[job.tier] * parameters.effort[job.effort] * task_multiplier(job, parameters)
 
 
 def predict(job, history, parameters):

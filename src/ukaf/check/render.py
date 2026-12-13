@@ -14,7 +14,8 @@ def render_check(document):
     job = document["job"]
     settings = document["settings"]
     lines = [
-        f"Tier {job['tier']} · {job['model']} · {job['effort']} effort · Fast {'on' if job['fast'] else 'off'}",
+        f"Tier {job['tier']}{' · ' + job['task_type'] if job.get('task_type') else ''} · {job['model']} · "
+        f"{job['effort']} effort · Fast {'on' if job['fast'] else 'off'}",
         f"Confidence {estimate['confidence']} · {estimate['basis']} · n_eff {estimate['n_eff']:.2f}",
         "",
         f"{'Quantile':<10}{'Tokens':>15}{'Agent list':>16}{'Hybrid total':>16}",

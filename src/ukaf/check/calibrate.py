@@ -8,7 +8,7 @@ from statistics import median
 from tempfile import NamedTemporaryFile
 
 from ukaf.check.ledger import completed_document, completed_job
-from ukaf.check.model import median_tokens, predict, weighted_quantile
+from ukaf.check.model import median_tokens, predict, task_multiplier, weighted_quantile
 from ukaf.check.priors import EFFORTS, QUANTILE_LEVELS, TIERS, Parameters
 from ukaf.serialize import dumps_json
 
@@ -20,15 +20,20 @@ MIN_LOG_HOURS = 1e-6
 
 def _fit_parameters(history, prior, k):
     effort = prior.effort.copy()
+
+    def feature_tokens(item):
+        # Express every observation as a Feature-equivalent job so task types do not bias tier medians.
+        return item.tokens / task_multiplier(item.job, prior)
+
     medium_tiers = {
-        tier: [log(item.tokens) for item in history if item.job.tier == tier and item.job.effort == "medium"]
+        tier: [log(feature_tokens(item)) for item in history if item.job.tier == tier and item.job.effort == "medium"]
         for tier in TIERS
     }
     medium_count = sum(len(group) for group in medium_tiers.values())
     medium_medians = {tier: median(group) for tier, group in medium_tiers.items() if group}
     for name in ("low", "high"):
         residuals = [
-            log(item.tokens) - medium_medians[item.job.tier]
+            log(feature_tokens(item)) - medium_medians[item.job.tier]
             for item in history
             if item.job.effort == name and item.job.tier in medium_medians
         ]
@@ -38,7 +43,7 @@ def _fit_parameters(history, prior, k):
 
     medians = prior.tokens_p50.copy()
     for tier in TIERS:
-        normalized = [log(item.tokens / effort[item.job.effort]) for item in history if item.job.tier == tier]
+        normalized = [log(feature_tokens(item) / effort[item.job.effort]) for item in history if item.job.tier == tier]
         if normalized:
             weight = len(normalized) / (len(normalized) + k)
             medians[tier] = exp((1 - weight) * log(medians[tier]) + weight * median(normalized))
@@ -148,6 +153,9 @@ def load_calibration(path, card, prior):
             {tier: positive(raw["hybrid_human_hours"][tier]) for tier in TIERS}
             if "hybrid_human_hours" in raw
             else prior.hybrid_human_hours,
+            {name: positive(value) for name, value in raw["task_type"].items()}
+            if "task_type" in raw
+            else prior.task_type,
         )
         ratios = list(parameters.ratios.values())
         if ratios != sorted(ratios) or parameters.ratios["p50"] != 1:

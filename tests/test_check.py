@@ -174,6 +174,7 @@ def test_job_files_and_flag_overrides(tmp_path, capsys):
             "effort": "high",
             "fast": False,
             "id": "override",
+            "task_type": None,
         }
 
 
@@ -476,3 +477,139 @@ def test_check_help_hides_record_alias(capsys):
     assert error.value.code == 0
     output = capsys.readouterr().out
     assert "--dry-run" in output and "--store" in output and "--record" not in output
+
+
+RUNBOOK_CONFIDENCE = {"low", "medium", "high"}
+RUNBOOK_BASIS = {"historical", "heuristic", "vendor_quote", "manual", "not_estimated"}
+RUNBOOK_FIELDS = {
+    "estimated_tokens",
+    "estimated_cost_usd",
+    "confidence",
+    "basis",
+    "estimator",
+    "estimator_version",
+    "assumed_vendor",
+    "assumed_model",
+    "task_type",
+    "complexity_tier",
+    "estimated_at",
+    "note",
+}
+
+
+def assert_runbook_record(record):
+    assert set(record) <= RUNBOOK_FIELDS
+    assert {"estimated_tokens", "estimated_cost_usd", "confidence", "basis"} <= set(record)
+    assert type(record["estimated_tokens"]) is int and record["estimated_tokens"] >= 0
+    assert type(record["estimated_cost_usd"]) is float and record["estimated_cost_usd"] >= 0
+    assert record["confidence"] in RUNBOOK_CONFIDENCE
+    assert record["basis"] in RUNBOOK_BASIS
+    assert record["complexity_tier"] in {"S", "M", "L", "XL"}
+    assert record["estimator"] == "ukaf-cli"
+
+
+def test_job_without_task_type_is_unchanged(capsys):
+    _, plain = check(capsys, "--tier", "M")
+    assert plain["job"]["task_type"] is None
+    assert plain["estimate"]["tokens"]["p50"] == 18_300_000
+    assert "task_type" not in plain["cost_estimate"]
+
+
+@pytest.mark.parametrize("name", ["verification", "VERIFICATION", "Verification"])
+def test_task_type_is_case_insensitive(capsys, name):
+    _, doc = check(capsys, "--tier", "S", "--task-type", name)
+    assert doc["job"]["task_type"] == "Verification"
+    assert doc["estimate"]["tokens"]["p50"] == round(13_100_000 * 0.3)
+    assert doc["cost_estimate"]["task_type"] == "Verification"
+
+
+def test_task_types_are_ordered_and_cheaper_than_feature(capsys):
+    tokens = {
+        name: check(capsys, "--tier", "M", "--task-type", name)[1]["estimate"]["tokens"]["p50"]
+        for name in ("Feature", "Bug", "Security", "Documentation", "Verification", "Review")
+    }
+    assert tokens["Feature"] == 18_300_000
+    assert tokens["Review"] < tokens["Verification"] < tokens["Documentation"] < tokens["Bug"] < tokens["Feature"]
+
+
+def test_invalid_task_type(capsys):
+    assert main(["check", "--json", "--tier", "S", "--task-type", "Chore"]) == 2
+    assert "task_type must be one of" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("tier", ["S", "M", "L", "XL"])
+@pytest.mark.parametrize("task_type", [None, "Feature", "Bug", "Security", "Documentation", "Verification", "Review"])
+def test_cost_estimate_matches_runbook_schema(capsys, tier, task_type):
+    args = ["--tier", tier] + (["--task-type", task_type] if task_type else [])
+    _, doc = check(capsys, *args)
+    record = doc["cost_estimate"]
+    assert_runbook_record(record)
+    # Raw output keeps "none" and "priors"; the runbook record maps them.
+    assert doc["estimate"]["confidence"] == "none"
+    assert record["confidence"] == "low"
+    assert record["basis"] == "heuristic"
+    assert record["estimated_tokens"] == doc["estimate"]["tokens"]["p50"]
+    assert record["estimated_cost_usd"] == doc["estimate"]["agent_cost_micro"]["p50"] / 1_000_000
+    assert record["assumed_model"] == "grok-4.7"
+    assert record["complexity_tier"] == tier
+
+
+def test_runbook_json_flag_prints_only_the_record(capsys):
+    assert main(["check", "--dry-run", "--runbook-json", "--tier", "S", "--task-type", "Bug"]) == 0
+    record = json.loads(capsys.readouterr().out)
+    assert_runbook_record(record)
+    assert record["task_type"] == "Bug"
+
+
+def test_unpriced_model_caps_confidence_at_low(capsys):
+    _, doc = check(capsys, "--tier", "S", "--model", "some-other-vendor-model")
+    assert doc["cost_estimate"]["confidence"] == "low"
+    assert "not in the rate card" in doc["cost_estimate"]["note"]
+
+
+def test_task_type_history_raises_confidence_and_basis(tmp_path, capsys):
+    jobs = tmp_path / "jobs.jsonl"
+    rows = [
+        {"job": {"tier": "S", "task_type": "Verification"}, "actual": {"tokens": 3_000_000 + i * 100_000}}
+        for i in range(15)
+    ]
+    jobs.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    calibration = tmp_path / "cal.json"
+    assert main(["calibrate", "--jobs", str(jobs), "--calibration", str(calibration)]) == 0
+    capsys.readouterr()
+    _, verified = check(capsys, "--tier", "S", "--task-type", "Verification", "--calibration", calibration)
+    _, feature = check(capsys, "--tier", "S", "--task-type", "Feature", "--calibration", calibration)
+    assert verified["cost_estimate"]["basis"] == "historical"
+    assert verified["cost_estimate"]["confidence"] == "high"
+    assert verified["estimate"]["tokens"]["p50"] == pytest.approx(3_700_000, rel=0.1)
+    # Feature has no completed jobs of its own type, so confidence stays capped at low.
+    assert feature["cost_estimate"]["confidence"] == "low"
+    # Verification history must not drag the Feature tier median down.
+    state = json.loads(calibration.read_text())
+    assert state["parameters"]["task_type"]["Verification"] == 0.3
+    assert state["parameters"]["tokens_p50"]["S"] > 0.9 * 13_100_000 * 0.9
+
+
+def test_task_type_similarity_and_prior_multiplier():
+    prior = prior_parameters(load_priors())
+    assert prior.task_type["Feature"] == 1.0
+    review = Job("S", task_type="Review")
+    assert predict(review, [], prior)["tokens"]["p50"] == round(prior.tokens_p50["S"] * 0.25)
+    history = [Completed(Job("S", task_type="Review"), 10_000_000)] * 6
+    same = predict(review, history, prior)["tokens"]["p50"]
+    other = predict(Job("S", task_type="Feature"), history, prior)
+    assert same > predict(review, [], prior)["tokens"]["p50"]
+    assert other["n_eff"] < predict(review, history, prior)["n_eff"]
+
+
+def test_calibration_file_without_task_types_still_loads(tmp_path, capsys):
+    jobs = tmp_path / "jobs.jsonl"
+    jobs.write_text('{"job":{"tier":"M"},"actual":{"tokens":20000000}}\n')
+    calibration = tmp_path / "cal.json"
+    assert main(["calibrate", "--jobs", str(jobs), "--calibration", str(calibration)]) == 0
+    state = json.loads(calibration.read_text())
+    capsys.readouterr()
+    del state["parameters"]["task_type"]
+    calibration.write_text(json.dumps(state))
+    _, doc = check(capsys, "--tier", "M", "--task-type", "Bug", "--calibration", calibration)
+    assert_runbook_record(doc["cost_estimate"])
