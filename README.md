@@ -176,6 +176,10 @@ ukaf calibrate --usage-file provider-usage.csv
 ukaf calibrate --only-source provider_reported --json
 ```
 
+### Runbook cost records
+
+Teams that follow the DI2OPS multi-agent Scrum runbook can map `ukaf check` and `ukaf calibrate` output to its pre-task `cost_estimate` record and its retro cost table. [docs/runbook-integration.md](docs/runbook-integration.md) has the field-by-field mapping, the variance formula and accuracy measures, and a synthetic end-to-end example. `examples/retro_table.py` builds the retro table from your ledger.
+
 The gate uses the baseline hybrid **agent** list cost only, excluding human hours (decided 2026-12-04). It compares that cost at `gate_quantile` (p75 by default) with the approval threshold ($30 by default). The threshold and human rate ($50/hour by default) resolve in order from CLI flags, environment variables, the `[check]` config table, and built-in defaults. Use `--approval-threshold`, `UKAF_APPROVAL_THRESHOLD_USD`, or `approval_threshold_usd` for the threshold, and `--human-rate`, `UKAF_HUMAN_RATE_USD`, or `human_rate_usd_per_hour` for the rate. Set `gate_quantile` in the table or pass `--gate-quantile` with `p50`, `p75`, or `p90`. The config is selected in order from `--config`, `UKAF_CONFIG`, `./ukaf.toml`, and `~/.config/ukaf/config.toml`.
 
 Dry-run stores nothing and skips the approval gate. It exits 0 on success or 2 for invalid input, including combinations with `--approved` or `--store`. JSON reports `"mode": "dry-run"`, `"approval_required": false`, and the threshold result in `would_require_approval`. Each what-if row reports `would_require_approval` as an informational threshold result in both modes.
