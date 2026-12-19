@@ -33,7 +33,8 @@ Use Python 3.11 or later.
 | pipx | `pipx install ukaf-cli` |
 | uvx | `uvx --from ukaf-cli ukaf --version` |
 | pip | `python -m pip install ukaf-cli` |
-| Homebrew | `brew install UriBer/tap/ukaf-cli` |
+
+Homebrew is not supported yet: the `UriBer/homebrew-tap` tap does not publish an `ukaf-cli` formula. See [packaging/homebrew](packaging/homebrew/README.md) for the formula template and the steps to publish it.
 
 To install from source:
 
