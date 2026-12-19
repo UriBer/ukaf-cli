@@ -1,5 +1,7 @@
 # Homebrew tap
 
+> Status: not published yet. `UriBer/homebrew-tap` does not contain `Formula/ukaf-cli.rb`, so `brew install UriBer/tap/ukaf-cli` fails until the steps below are completed. The formula template below still uses the placeholder `sha256 "REPLACE_WITH_PYPI_SDIST_SHA256"`, which must be replaced with the released sdist checksum before publishing.
+
 1. Create the public `UriBer/homebrew-tap` repository on GitHub, then clone it.
 2. In the tap, create `Formula/` and copy [ukaf-cli.rb](ukaf-cli.rb) to `Formula/ukaf-cli.rb`.
 3. After each PyPI release, open the release's Download files page. Replace the formula's `url` with the source distribution URL and its `sha256` with the SHA-256 shown for that file. Use the sdist, typically named `ukaf_cli-<version>.tar.gz`.
