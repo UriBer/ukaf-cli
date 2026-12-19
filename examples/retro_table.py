@@ -15,7 +15,9 @@ from pathlib import Path
 
 
 def variance_pct(actual, estimated):
-    return round((actual - estimated) / estimated * 100, 2) if estimated else None
+    if actual is None or not estimated:
+        return None
+    return round((actual - estimated) / estimated * 100, 2)
 
 
 def build(rows):
@@ -44,24 +46,27 @@ def build(rows):
             task.update(actual_cost_usd=None, actual_tokens=None, note=actual.get("not_measured_reason", ""))
         else:
             cost = float(actual["agent_cost_usd"]) if actual.get("agent_cost_usd") is not None else None
+            tokens = actual.get("tokens")
             task.update(
                 actual_cost_usd=cost,
-                actual_tokens=actual["tokens"],
+                actual_tokens=tokens,
                 cost_variance_pct=None if cost is None else variance_pct(cost, task["estimated_cost_usd"]),
-                token_variance_pct=variance_pct(actual["tokens"], task["estimated_tokens"]),
+                token_variance_pct=variance_pct(tokens, task["estimated_tokens"]),
             )
         tasks.append(task)
     errors = [task["cost_variance_pct"] for task in tasks if task.get("cost_variance_pct") is not None]
     measured = [task for task in tasks if task.get("actual_cost_usd") is not None]
+    # Totals compare like with like: a measured task without an estimate is left out of both totals.
+    compared = [task for task in measured if task["estimated_cost_usd"] is not None]
     totals = {
-        "total_estimated_cost_usd": round(sum(task["estimated_cost_usd"] for task in measured), 6)
-        if measured
+        "total_estimated_cost_usd": round(sum(task["estimated_cost_usd"] for task in compared), 6)
+        if compared
         else None,
-        "total_actual_cost_usd": round(sum(task["actual_cost_usd"] for task in measured), 6) if measured else None,
+        "total_actual_cost_usd": round(sum(task["actual_cost_usd"] for task in compared), 6) if compared else None,
         "median_absolute_pct_error": round(statistics.median(abs(error) for error in errors), 2) if errors else None,
         "share_within_25_pct": sum(abs(error) <= 25 for error in errors) / len(errors) if errors else None,
     }
-    if measured and totals["total_estimated_cost_usd"]:
+    if compared and totals["total_estimated_cost_usd"]:
         totals["cost_variance_pct"] = variance_pct(totals["total_actual_cost_usd"], totals["total_estimated_cost_usd"])
     return {"tasks": tasks, **totals}
 
@@ -72,12 +77,15 @@ def render(report):
     )
     print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for task in report["tasks"]:
+        estimated_cost = task["estimated_cost_usd"]
         actual_cost, variance = task["actual_cost_usd"], task.get("cost_variance_pct")
-        actual_tokens = task["actual_tokens"]
+        estimated_tokens, actual_tokens = task["estimated_tokens"], task["actual_tokens"]
         print(
             f"| {task['task_id']} | {task.get('task_type', '')} | {task['complexity_tier']} "
-            f"| {task['estimated_cost_usd']:.2f} | {'' if actual_cost is None else f'{actual_cost:.2f}'} "
-            f"| {'' if variance is None else f'{variance:+.1f}'} | {task['estimated_tokens']:,} "
+            f"| {'' if estimated_cost is None else f'{estimated_cost:.2f}'} "
+            f"| {'' if actual_cost is None else f'{actual_cost:.2f}'} "
+            f"| {'' if variance is None else f'{variance:+.1f}'} "
+            f"| {'' if estimated_tokens is None else f'{estimated_tokens:,}'} "
             f"| {'' if actual_tokens is None else f'{actual_tokens:,}'} | {task['actual_source']} |"
         )
     for task in report["tasks"]:
